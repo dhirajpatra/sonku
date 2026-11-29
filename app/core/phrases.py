@@ -82,6 +82,27 @@ PHRASES: dict[str, dict[str, str]] = {
         "en": "I can't see right now. My camera isn't available, so I can't learn faces.",
         "hi": "मैं अभी देख नहीं पा रहा। मेरा कैमरा उपलब्ध नहीं है, इसलिए चेहरे नहीं सीख सकता।",
     },
+    "replace_offer": {
+        "en": "Our family list is already full with {n} members, so I can't add someone new. Do you want me to replace one of them with your face? Say yes or no.",
+        "hi": "हमारी पारिवारिक सूची पहले से {n} सदस्यों के साथ भरी है, इसलिए मैं किसी नए को नहीं जोड़ सकता। क्या आप चाहते हैं कि मैं उनमें से किसी एक की जगह आपका चेहरा रख दूँ? हाँ या ना कहें।",
+    },
+    "replace_ask_name": {"en": "Whose saved face should I replace? Tell me their name.", "hi": "किसका सहेजा हुआ चेहरा बदलूँ? उनका नाम बताइए।"},
+    "replace_unknown_name": {
+        "en": "I could not find that name in our family. Whose face should I replace?",
+        "hi": "मुझे हमारे परिवार में वह नाम नहीं मिला। मैं किसका चेहरा बदलूँ?",
+    },
+    "replace_ask_pin": {"en": "What is our family security word?", "hi": "हमारा पारिवारिक सुरक्षा शब्द क्या है?"},
+    "replace_pin_retry": {
+        "en": "That doesn't match. One more try: what is our family security word?",
+        "hi": "यह मेल नहीं खा रहा। एक बार और: हमारा पारिवारिक सुरक्षा शब्द क्या है?",
+    },
+    "replace_pin_wrong": {"en": "That's not right, so I won't change anything.", "hi": "यह सही नहीं है, इसलिए मैं कुछ नहीं बदलूँगा।"},
+    "replace_no_pin": {
+        "en": "No family security word is set yet. Please ask the admin to set one first.",
+        "hi": "अभी कोई पारिवारिक सुरक्षा शब्द तय नहीं है। कृपया पहले व्यवस्थापक से तय करने को कहें।",
+    },
+    "replace_done": {"en": "Done. {name}'s saved face is now updated.", "hi": "हो गया। {name} का सहेजा हुआ चेहरा अब नया है।"},
+    "replace_declined": {"en": "Okay, I'll leave everyone as they are.", "hi": "ठीक है, मैं सबको जैसा है वैसा ही रहने दूँगा।"},
 }
 
 SETUP_POSES = ("setup_pose_straight", "setup_pose_left", "setup_pose_right")

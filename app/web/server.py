@@ -92,10 +92,15 @@ def create_app(rt: Runtime) -> FastAPI:
     def people() -> list[dict]:
         return rt.store.list_people()
 
+    def family_full() -> bool:
+        return s.family_max_members > 0 and rt.store.count_people() >= s.family_max_members
+
     @api.post("/people/enroll")
     def enroll(body: NameBody) -> dict:
         if not rt.watcher:
             raise HTTPException(503, "Camera or face models are not available")
+        if family_full():
+            raise HTTPException(409, "Family list is full. Delete someone first, or add angles to an existing person.")
         embs = rt.watcher.capture_embeddings(max(1, min(s.enroll_templates, s.faces_per_person)), spacing=0.7)
         if not embs:
             raise HTTPException(422, "No face seen. Stand in front of Sonku and try again.")
@@ -114,6 +119,8 @@ def create_app(rt: Runtime) -> FastAPI:
         """Guided enrolment: Sonku speaks straight/left/right prompts and saves one template per angle."""
         if not rt.watcher:
             raise HTTPException(503, "Camera or face models are not available")
+        if family_full():
+            raise HTTPException(409, "Family list is full. Delete someone first, or add angles to an existing person.")
         embs = rt.watcher.capture_guided(setup_pose_prompts(body.name, body.lang),
                                          say=lambda t: rt.orch.say(t, body.lang))
         if not embs:

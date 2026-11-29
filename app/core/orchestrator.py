@@ -3,6 +3,7 @@
  known people arrive -> greet them by name (everyone in view), open a session, no wake word needed
  unknown face        -> offer to take a photo / ask the name (UNKNOWN_FACE_MODE), or wait for the wake word
  "remember my family"-> guided setup: a name, then 3 angled photos (straight/left/right) per person
+ full family list   -> strangers stay silent until the wake word, then may replace a saved face by name + PIN
  quiet after greeting-> start talking by itself: comment on what it sees and offer help
  session open        -> every utterance is a turn until SESSION_TIMEOUT_SEC of silence
 `handle_utterance` holds all the conversation logic and takes plain text, so it is testable without hardware.
@@ -36,8 +37,10 @@ class Session:
     last_activity: float = field(default_factory=time.time)
     history: list = field(default_factory=list)  # [(role, text)]
     # chat | await_name | await_consent | await_photo_consent | await_name_final | setup_name | setup_more
+    #      | await_replace_offer | await_replace_name | await_replace_pin
     stage: str = "chat"
     pending_name: str | None = None
+    pending_pid: int | None = None  # family member whose saved face is about to be replaced
     pending_embs: list = field(default_factory=list)  # photo templates held in memory until a name is given
     intro_offered: bool = False
     name_attempts: int = 0
@@ -155,6 +158,26 @@ class Orchestrator(threading.Thread):
     def _n_templates(self) -> int:
         return max(1, min(self.s.enroll_templates, self.s.faces_per_person))
 
+    def _family_full(self) -> bool:
+        """No free family slots left (0 means unlimited)."""
+        return self.s.family_max_members > 0 and self.rt.store.count_people() >= self.s.family_max_members
+
+    def _unknown_in_view(self) -> bool:
+        w = self.rt.watcher
+        return bool(w and w.snapshot().unknown > 0)
+
+    def _should_offer_replace(self) -> bool:
+        """A stranger talking to Sonku while the family list is full and no known person is in view."""
+        if not self._family_full() or not (self.rt.watcher and self.rt.faces):
+            return False
+        p = self.rt.watcher.snapshot()
+        return p.unknown > 0 and not self._people_of(p)
+
+    def _offer_replace(self, sess: Session, lang: str) -> None:
+        sess.stage, sess.consent_attempts = "await_replace_offer", 0
+        n = self.rt.store.count_people()
+        self._say(phrase("replace_offer", phrase_lang("replace_offer", lang), n=n), lang)
+
     # ---------------------------------------------------------------- sessions
     def _end_session(self, reason: str = "") -> None:
         if self.session:
@@ -263,6 +286,8 @@ class Orchestrator(threading.Thread):
 
     def _maybe_meet_stranger(self, p) -> None:
         """A face nobody recognises has stayed in view: offer to remember it (UNKNOWN_FACE_MODE)."""
+        if self._family_full():
+            return  # full house: stay silent until the person uses the wake word, then offer a replace
         mode = self.s.unknown_face_mode
         if mode == "wake_word" or not (self.rt.watcher and self.rt.faces):
             return
@@ -374,7 +399,9 @@ class Orchestrator(threading.Thread):
                     log.info("conversation resumed with %s (known face, no wake word)", person["name"])
                 sess = self.session
                 if not rest:
-                    if sess.can_enroll:
+                    if self._should_offer_replace():
+                        self._offer_replace(sess, lang)
+                    elif sess.can_enroll:
                         sess.stage, sess.intro_offered = "await_name", True
                         self._say(phrase("meet_ask_name", phrase_lang("meet_ask_name", lang)), lang)
                     else:
@@ -397,6 +424,12 @@ class Orchestrator(threading.Thread):
                 return self._stage_setup_name(sess, text, lang)
             if sess.stage == "setup_more":
                 return self._stage_setup_more(sess, text, lang)
+            if sess.stage == "await_replace_offer":
+                return self._stage_replace_offer(sess, text, lang)
+            if sess.stage == "await_replace_name":
+                return self._stage_replace_name(sess, text, lang)
+            if sess.stage == "await_replace_pin":
+                return self._stage_replace_pin(sess, text, lang)
             if intents.is_forget(text):
                 return self._forget(sess, lang)
             if intents.is_goodbye(text):
@@ -406,9 +439,13 @@ class Orchestrator(threading.Thread):
             if intents.is_setup_family(text):
                 return self._setup_start(sess, lang)
             reply = self._chat(sess, text, lang, stt_ms=stt_ms)
-            if sess.can_enroll and not sess.intro_offered and sess.person_id is None:
-                sess.intro_offered, sess.stage = True, "await_name"
-                self._say(phrase("ask_name", phrase_lang("ask_name", lang)), lang)
+            if sess.person_id is None and not sess.intro_offered and self._unknown_in_view():
+                sess.intro_offered = True
+                if self._family_full():
+                    self._offer_replace(sess, lang)
+                elif sess.can_enroll:
+                    sess.stage = "await_name"
+                    self._say(phrase("ask_name", phrase_lang("ask_name", lang)), lang)
             sess.last_activity = time.time()
             return reply
 
@@ -520,6 +557,9 @@ class Orchestrator(threading.Thread):
         if not (self.rt.watcher and self.rt.faces):
             self._say(phrase("setup_no_camera", phrase_lang("setup_no_camera", lang)), lang)
             return None
+        if self._family_full():
+            self._offer_replace(sess, lang)
+            return None
         sess.stage, sess.name_attempts, sess.pending_name = "setup_name", 0, None
         self._say(phrase("setup_intro", phrase_lang("setup_intro", lang)), lang)
         return None
@@ -567,6 +607,72 @@ class Orchestrator(threading.Thread):
             self._say(phrase("setup_done", phrase_lang("setup_done", lang)), lang)
         else:
             self._say(phrase("setup_more", phrase_lang("setup_more", lang)), lang)
+        return None
+
+    # -- full house: replace a saved member's face, gated by the family security word ----
+    def _stage_replace_offer(self, sess: Session, text: str, lang: str) -> None:
+        if intents.is_yes(text):
+            if not self.s.family_pin:
+                sess.stage = "chat"
+                self._say(phrase("replace_no_pin", phrase_lang("replace_no_pin", lang)), lang)
+                return None
+            sess.stage, sess.name_attempts = "await_replace_name", 0
+            self._say(phrase("replace_ask_name", phrase_lang("replace_ask_name", lang)), lang)
+        elif intents.is_no(text) or sess.consent_attempts >= 1:
+            sess.stage = "chat"
+            self._say(phrase("replace_declined", phrase_lang("replace_declined", lang)), lang)
+        else:
+            sess.consent_attempts += 1
+            n = self.rt.store.count_people()
+            self._say(phrase("replace_offer", phrase_lang("replace_offer", lang), n=n), lang)
+        return None
+
+    def _stage_replace_name(self, sess: Session, text: str, lang: str) -> None:
+        name = self.rt.decision.extract_name(text)
+        target = self.rt.store.find_person_by_name(name) if name else None
+        if not target:
+            sess.name_attempts += 1
+            if sess.name_attempts >= 2:
+                sess.stage = "chat"
+                self._say(phrase("replace_declined", phrase_lang("replace_declined", lang)), lang)
+            else:
+                self._say(phrase("replace_unknown_name", phrase_lang("replace_unknown_name", lang)), lang)
+            return None
+        sess.pending_pid, sess.pending_name = target["id"], target["name"]
+        sess.stage, sess.consent_attempts = "await_replace_pin", 0
+        self._say(phrase("replace_ask_pin", phrase_lang("replace_ask_pin", lang)), lang)
+        return None
+
+    def _stage_replace_pin(self, sess: Session, text: str, lang: str) -> None:
+        if not intents.pin_matches(text, self.s.family_pin):
+            sess.consent_attempts += 1
+            if sess.consent_attempts >= 2:
+                sess.stage, sess.pending_pid = "chat", None
+                self._say(phrase("replace_pin_wrong", phrase_lang("replace_pin_wrong", lang)), lang)
+            else:
+                self._say(phrase("replace_pin_retry", phrase_lang("replace_pin_retry", lang)), lang)
+            return None
+        person = self.rt.store.get_person(sess.pending_pid) if sess.pending_pid else None
+        if not person:  # deleted from the admin panel mid-flow
+            sess.stage, sess.pending_pid = "chat", None
+            self._say(phrase("replace_declined", phrase_lang("replace_declined", lang)), lang)
+            return None
+        prompts = setup_pose_prompts(person["name"], lang)
+        embs = self.rt.watcher.capture_guided(prompts, say=lambda t: self._say(t, lang), unknown_only=True)
+        if not embs:  # they walked away mid-setup
+            sess.stage, sess.pending_pid = "chat", None
+            self._say(phrase("enroll_fail", phrase_lang("enroll_fail", lang)), lang)
+            return None
+        self.rt.store.delete_faces(person["id"])
+        for e in embs:
+            self.rt.store.add_face(person["id"], e)
+        self.rt.store.mark_greeted(person["id"])
+        self.rt.watcher.reset_identity()
+        self._announced[person["id"]] = time.time()
+        sess.person_id, sess.name = person["id"], person["name"]
+        sess.pending_pid, sess.stage = None, "chat"
+        log.info("replaced faces for %s with %d templates", person["name"], len(embs))
+        self._say(phrase("replace_done", phrase_lang("replace_done", lang), name=person["name"]), lang)
         return None
 
     def _forget(self, sess: Session, lang: str) -> None:

@@ -23,6 +23,18 @@ def test_old_faces_purged(rt):
     assert st.purge_old_faces(90) == 1 and st.purge_old_faces(0) == 0
 
 
+def test_count_find_and_delete_faces(rt):
+    st = rt.store
+    assert st.count_people() == 0 and st.find_person_by_name("Asha") is None
+    a, b = st.add_person("Asha"), st.add_person("Ravi")
+    st.add_face(a, np.ones(128))
+    st.add_face(b, np.zeros(128))
+    assert st.count_people() == 2 and st.find_person_by_name("rAvI")["id"] == b
+    assert st.delete_faces(a) == 1 and st.face_count(a) == 0
+    assert st.get_person(a)["name"] == "Asha"  # name and conversations stay, only faces go
+    assert st.count_people() == 2
+
+
 def test_usage_levels(rt):
     rt.s.max_memory_gb = 1e-9  # ~1 byte: the data dir is certainly over the limit
     assert rt.store.usage()["status"] == "full"

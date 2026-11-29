@@ -50,7 +50,7 @@ Admin panel: `http://<pi-ip>:8000` (user `ADMIN_USER`, password `ADMIN_PASSWORD`
 
 ## How it behaves
 1. **Known face**: greeted by name in that person's last language once recognised (usually within ~10 s of being noticed) and keeps listening, no wake word. Not greeted again within `GREET_COOLDOWN_MIN`.
-2. **Unknown face**: after `UNKNOWN_CONFIRM_SEC` (3 s) in view Sonku offers to remember them (see Strangers below), or just say "sonku". It asks the name, asks permission ("may I remember your face?"), and stores face templates. Say "forget me" to delete your face and conversations. To enrol the whole household up front, say "remember my family".
+2. **Unknown face**: after `UNKNOWN_CONFIRM_SEC` (3 s) in view Sonku offers to remember them (see Strangers below), or just say "sonku". It asks the name, asks permission ("may I remember your face?"), and stores face templates. Say "forget me" to delete your face and conversations. To enrol the whole household up front, say "remember my family". When the family list is full, strangers are ignored until spoken to (see Full house below).
 3. **Conversation** ends after `SESSION_TIMEOUT_SEC` of silence, on "goodbye", or when the person walks away.
 4. **Camera frame** goes to the LLM only when the question is about what Sonku can see.
 5. **Faces are overwritten monthly**: when a person is recognised and their newest template is older than `FACE_REFRESH_DAYS` (30), a fresh one is stored and the oldest is dropped (max `FACES_PER_PERSON`). Templates not refreshed for `FACE_MAX_AGE_DAYS` (90) are deleted.
@@ -92,6 +92,10 @@ shows the choice and has a *Rescan* button. `diagnose.py audio` prints the same 
   name, then speaks straight / turn-left / turn-right prompts and saves one template per angle, and keeps going until you
   say there is nobody else. People enrolled earlier can gain angled views from the People tab (*Add angles*), which refuses
   if the posing face matches someone else.
+- **Full house.** At `FAMILY_MAX_MEMBERS` (6, 0 for unlimited) Sonku stops approaching strangers on its own: they stay
+  silent until they say the wake word, and then Sonku offers to replace one saved member's face with theirs. The swap needs
+  the member's saved name plus the family security word (`FAMILY_PIN`, set in `.env` only, never in the admin panel);
+  without it, replacing is refused. The old name and conversations stay, only the face templates are swapped.
 - **Talking first.** After greeting someone, if they stay quiet for `PROACTIVE_IDLE_SEC` (6 s), Sonku takes a camera frame and
   says something like a family member would: what it can see (people, what they are doing or wearing, the table, the room) and a
   friendly question or offer of help, asking who an unknown person is. It is dropped if the person speaks first.

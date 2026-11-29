@@ -92,6 +92,18 @@ def test_guided_enroll_and_add_faces(client, rt):
     assert client.post(f"/api/people/{ravi}/add_faces", auth=AUTH, headers=H).status_code == 409  # the posing face is Asha
 
 
+def test_enroll_refused_when_family_full(client, rt):
+    from app.vision.presence import Presence
+    from tests.test_orchestrator import FakeFaces, FakeWatcher
+
+    rt.watcher = FakeWatcher(Presence(face_present=True, status="unknown"))
+    rt.faces = FakeFaces()
+    rt.s.family_max_members = 1
+    rt.store.add_person("Asha")
+    assert client.post("/api/people/enroll", auth=AUTH, headers=H, json={"name": "Ravi"}).status_code == 409
+    assert client.post("/api/people/enroll_guided", auth=AUTH, headers=H, json={"name": "Ravi"}).status_code == 409
+
+
 def test_chat_logs_and_status(client, rt):
     rt.router.reply_stream = lambda *a, **k: iter(["Pong."])
     out = client.post("/api/chat", auth=AUTH, headers=H, json={"text": "ping"}).json()

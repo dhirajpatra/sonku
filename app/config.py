@@ -74,6 +74,7 @@ EDITABLE: dict[str, tuple[str, str, list[str] | None]] = {
     "wake_words": ("str", "Wake words (comma separated)", None),
     "unknown_face_mode": ("str", "Unknown face: what to do", ["ask_photo", "capture_first", "ask_name", "wake_word"]),
     "unknown_prompt_cooldown_min": ("float", "Minutes before asking a stranger again", None),
+    "family_max_members": ("int", "Maximum family members remembered (0 = unlimited)", None),
     "proactive_enabled": ("bool", "Start conversations by itself (offer help, comment on the scene)", None),
     "thinking_cue": ("bool", "Say \"let me think\" while a slow answer is on its way", None),
     "adaptive_effort": ("bool", "Lighter thinking for short casual questions", None),
@@ -147,6 +148,8 @@ class Settings:
     session_absent_sec: int
     require_face_consent: bool
     unknown_face_mode: str
+    family_max_members: int
+    family_pin: str
     unknown_confirm_sec: float
     unknown_prompt_cooldown_min: float
     stage_timeout_sec: int
@@ -245,6 +248,8 @@ class Settings:
             session_absent_sec=_i("SESSION_ABSENT_SEC", 45),
             require_face_consent=_b("REQUIRE_FACE_CONSENT", True),
             unknown_face_mode=_mode(),
+            family_max_members=_i("FAMILY_MAX_MEMBERS", 6),
+            family_pin=_s("FAMILY_PIN"),
             unknown_confirm_sec=_f("UNKNOWN_CONFIRM_SEC", 3.0),
             unknown_prompt_cooldown_min=_f("UNKNOWN_PROMPT_COOLDOWN_MIN", 20.0),
             stage_timeout_sec=_i("STAGE_TIMEOUT_SEC", 60),

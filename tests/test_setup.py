@@ -1,7 +1,9 @@
+import time
+
 import numpy as np
 
 from app.vision.presence import Presence, PresenceWatcher, Track
-from tests.test_orchestrator import FakeWatcher
+from tests.test_orchestrator import FakeWatcher, stub_llm
 from tests.test_social import GridFaces, recorder, row, vectors
 from tests.test_tracking import watcher
 
@@ -36,7 +38,7 @@ class GuidedFaces:
 
 
 def setup_rt(rt):
-    rt.watcher = SetupWatcher(Presence(face_present=True, status="unknown"))
+    rt.watcher = SetupWatcher(Presence(face_present=True, status="unknown", faces=1, unknown=1))
     rt.faces = GuidedFaces()
     return recorder(rt)
 
@@ -168,3 +170,94 @@ def test_recheck_intervals_follow_settings(rt):
     assert w._due(track("unknown", 0.0, 100.0), 110.0) is True
     assert w._due(track("new", 0.0, 100.0), 105.0) is False  # old new-track follows the unknown interval
     assert w._due(track("new", 109.5, 100.0), 109.6) is True  # a fresh face is still sampled every frame
+
+
+# ---------------------------------------------------------------- full house: replace
+def make_full(rt, n=2):
+    rt.s.family_max_members = n
+    pids = {}
+    for i, name in enumerate(["Asha", "Ravi", "Meera"][:n]):
+        pid = rt.store.add_person(name)
+        rt.store.add_face(pid, unit(10 + i))
+        pids[name] = pid
+    return pids
+
+
+def test_stranger_prompt_suppressed_when_family_full(rt):
+    rt.s.unknown_face_mode = "ask_photo"
+    make_full(rt)
+    p = Presence(face_present=True, status="unknown", faces=1, unknown=1, unknown_since=time.time() - 10)
+    rt.watcher = SetupWatcher(p)
+    rt.faces = GuidedFaces()
+    said = recorder(rt)
+    rt.orch._maybe_meet_stranger(p)
+    assert said == [] and rt.orch.session is None
+
+
+def test_wake_word_when_full_offers_replace(rt):
+    make_full(rt)
+    said = setup_rt(rt)
+    rt.orch.handle_utterance("sonku", "en")
+    assert rt.orch.session.stage == "await_replace_offer" and "full with 2 members" in said[-1]
+
+
+def test_replace_happy_path_swaps_faces(rt):
+    pids = make_full(rt)
+    rt.s.family_pin = "mango"
+    said = setup_rt(rt)
+    rt.orch.handle_utterance("sonku", "en")
+    rt.orch.handle_utterance("yes", "en")
+    assert rt.orch.session.stage == "await_replace_name"
+    rt.orch.handle_utterance("Ravi", "en")
+    assert rt.orch.session.stage == "await_replace_pin"
+    rt.orch.handle_utterance("mango", "en")
+    assert rt.orch.session.stage == "chat"
+    assert [p["name"] for p in rt.store.list_people()] == ["Asha", "Ravi"]  # nobody added or lost
+    assert all(np.allclose(e, unit(1)) for e in rt.store.faces_for(pids["Ravi"]))
+    assert np.allclose(rt.store.faces_for(pids["Asha"])[0], unit(10))
+    assert rt.orch.session.person_id == pids["Ravi"] and "updated" in said[-1]
+
+
+def test_replace_unknown_name_and_wrong_pin_change_nothing(rt):
+    pids = make_full(rt)
+    rt.s.family_pin = "mango"
+    said = setup_rt(rt)
+    rt.orch.handle_utterance("sonku", "en")
+    rt.orch.handle_utterance("yes", "en")
+    rt.orch.handle_utterance("Nobody", "en")
+    assert rt.orch.session.stage == "await_replace_name"  # asked again
+    rt.orch.handle_utterance("Asha", "en")
+    rt.orch.handle_utterance("wrongword", "en")
+    assert rt.orch.session.stage == "await_replace_pin"  # one more try
+    rt.orch.handle_utterance("wrongword", "en")
+    assert rt.orch.session.stage == "chat" and "won't change anything" in said[-1]
+    assert np.allclose(rt.store.faces_for(pids["Asha"])[0], unit(10))
+
+
+def test_replace_needs_pin_and_declines_cleanly(rt):
+    make_full(rt)
+    rt.s.family_pin = ""
+    said = setup_rt(rt)
+    rt.orch.handle_utterance("sonku", "en")
+    rt.orch.handle_utterance("yes", "en")
+    assert rt.orch.session.stage == "chat" and "No family security word" in said[-1]
+    rt.orch._end_session("test")
+    rt.orch.handle_utterance("sonku", "en")
+    rt.orch.handle_utterance("no", "en")
+    assert rt.orch.session.stage == "chat" and "leave everyone" in said[-1]
+
+
+def test_question_answered_then_replace_offered(rt):
+    make_full(rt)
+    said = setup_rt(rt)
+    calls = stub_llm(rt)
+    rt.orch.handle_utterance("sonku what's the weather", "en")
+    assert calls[0][2] == "what's the weather"
+    assert rt.orch.session.stage == "await_replace_offer" and "full with 2 members" in said[-1]
+
+
+def test_setup_wizard_routes_to_replace_when_full(rt):
+    make_full(rt)
+    said = setup_rt(rt)
+    rt.orch.handle_utterance("sonku remember my family", "en")
+    assert rt.orch.session.stage == "await_replace_offer" and "full with 2 members" in said[-1]

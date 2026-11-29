@@ -113,6 +113,12 @@ class MemoryStore:
     def get_person(self, pid: int) -> dict | None:
         return self._one("SELECT * FROM people WHERE id=?", (pid,))
 
+    def count_people(self) -> int:
+        return self._one("SELECT COUNT(*) AS n FROM people")["n"]
+
+    def find_person_by_name(self, name: str) -> dict | None:
+        return self._one("SELECT * FROM people WHERE name=? COLLATE NOCASE", (name.strip(),))
+
     def list_people(self) -> list[dict]:
         return self._all(
             """SELECT p.*,
@@ -180,6 +186,14 @@ class MemoryStore:
     def newest_face_ts(self, pid: int) -> float | None:
         r = self._one("SELECT MAX(created_at) AS t FROM faces WHERE person_id=?", (pid,))
         return r["t"] if r else None
+
+    def delete_faces(self, pid: int) -> int:
+        """Drop every stored face for a person (their name and conversations stay)."""
+        n = self._run("DELETE FROM faces WHERE person_id=?", (pid,)).rowcount
+        if n:
+            self.gallery_version += 1
+            self._emit("faces", pid)
+        return n
 
     def prune_faces(self, pid: int, keep: int) -> int:
         """Overwrite policy: keep only the `keep` newest templates for a person."""

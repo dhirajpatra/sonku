@@ -129,6 +129,22 @@ def is_setup_family(text: str) -> bool:
     return bool(_SETUP.search(text)) and not bool(_SETUP_QUESTION.search(text))
 
 
+_PIN_NUMBERS = {"zero": "0", "oh": "0", "one": "1", "won": "1", "two": "2", "to": "2", "too": "2",
+                "three": "3", "four": "4", "for": "4", "five": "5", "six": "6",
+                "seven": "7", "eight": "8", "ate": "8", "nine": "9"}
+
+
+def pin_matches(text: str, pin: str) -> bool:
+    """Spoken PIN check: forgiving about case, spaces and digits heard as words ('one two' == '12')."""
+    want = re.sub(r"\s+", "", pin.strip().lower())
+    if not want:
+        return False
+    heard = text.lower()
+    for word, digit in _PIN_NUMBERS.items():
+        heard = re.sub(r"\b" + word + r"\b", digit, heard)
+    return want in re.sub(r"\s+", "", heard)
+
+
 def vision_hint(text: str) -> bool:
     return bool(_VISION.search(text))
 
