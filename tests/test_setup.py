@@ -256,6 +256,27 @@ def test_question_answered_then_replace_offered(rt):
     assert rt.orch.session.stage == "await_replace_offer" and "full with 2 members" in said[-1]
 
 
+def test_greeting_at_setup_more_is_not_enrolled_as_name(rt):
+    said = setup_rt(rt)
+    rt.orch.handle_utterance("sonku remember my family", "en")
+    rt.orch.handle_utterance("Asha", "en")
+    rt.orch.handle_utterance("hello", "en")
+    assert [p["name"] for p in rt.store.list_people()] == ["Asha"]
+    assert rt.orch.session.stage == "setup_more"  # asked again, still waiting for yes/no/name
+
+
+def test_setup_more_reentry_resets_answer_timer(rt):
+    setup_rt(rt)
+    rt.orch.handle_utterance("sonku remember my family", "en")
+    rt.orch.handle_utterance("Asha", "en")  # first "Anyone else?", timer starts
+    sess = rt.orch.session
+    sess.stage_since -= 61  # nearly expired when the next name arrives
+    rt.orch.handle_utterance("Ravi", "en")  # direct name: setup_more -> setup_name -> setup_more in one utterance
+    assert sess.stage == "setup_more" and time.time() - sess.stage_since < 5
+    rt.orch._check_session_expiry()
+    assert rt.orch.session is sess  # the re-asked question gets its full minute
+
+
 def test_setup_wizard_routes_to_replace_when_full(rt):
     make_full(rt)
     said = setup_rt(rt)

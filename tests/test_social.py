@@ -90,6 +90,23 @@ def test_two_people_are_greeted_together_and_latecomers_alone(rt):
     assert said[-1] == "Hello Meera! Nice to see you again." and rt.orch.session.person_id == a
 
 
+def test_session_follows_person_in_view_without_repeated_greeting(rt):
+    a, b = (rt.store.add_person(n) for n in ("Asha", "Ravi"))
+    rt.watcher = FakeWatcher(Presence(face_present=True, status="known", person_id=a, name="Asha",
+                                      people=[{"id": a, "name": "Asha"}]))
+    said = recorder(rt)
+    rt.orch._maybe_greet()
+    assert rt.orch.session.person_id == a and len(said) == 1
+    rt.orch._announced[b] = time.time()  # Ravi was just enrolled: known, but no greeting due
+    rt.watcher.p.people = [{"id": b, "name": "Ravi"}]
+    rt.watcher.p.person_id, rt.watcher.p.name = b, "Ravi"
+    rt.orch._maybe_greet()
+    assert rt.orch.session.person_id == b and len(said) == 1  # session switched, nobody re-greeted
+    rt.watcher.p.people = [{"id": b, "name": "Ravi"}, {"id": a, "name": "Asha"}]
+    rt.orch._maybe_greet()
+    assert rt.orch.session.person_id == b  # both in view: no switch away from the person talking
+
+
 # ---------------------------------------------------------------- strangers
 def stranger(rt, mode):
     rt.s.unknown_face_mode = mode

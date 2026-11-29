@@ -79,8 +79,9 @@ def test_pulse_mode_plays_through_default_sink(rt, monkeypatch):
 
 def test_output_volume_adds_sox_gain(rt):
     from app.audio.tts import TTS
+    rt.s.audio_output_volume = 100
     tts = TTS(rt.s)
-    assert tts._vol_args() == []  # 100% default: the sox command is unchanged
+    assert tts._vol_args() == []  # 100%: the sox command is unchanged
     rt.s.audio_output_volume = 50
     assert tts._vol_args() == ["vol", "0.500"]
     rt.s.audio_output_volume = 0

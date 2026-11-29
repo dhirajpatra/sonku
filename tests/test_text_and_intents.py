@@ -61,6 +61,14 @@ def test_family_setup_intent():
     assert I.is_stop("stop") and I.is_stop("cancel that") and not I.is_stop("tell me a story")
 
 
+def test_greetings_are_not_names_and_song_ko_wakes():
+    assert I.extract_name("hello") is None and I.extract_name("hi") is None
+    assert I.extract_name("thanks") is None and I.extract_name("thank you") is None
+    assert I.extract_name("hello, I am Ravi") == "Ravi"  # a real name after a greeting still works
+    assert I.find_wake_word("hello song ko", ["sonku"]) == (True, "")  # real Google STT mangling seen on the Pi
+    assert not I.find_wake_word("the ship sunk yesterday", ["sonku"])[0]
+
+
 def test_pin_matches_forgiving():
     assert I.pin_matches("mango", "mango") and I.pin_matches("the word is Mango", "mango")
     assert I.pin_matches("1 2 3 4", "1234") and I.pin_matches("one two three four", "1234")

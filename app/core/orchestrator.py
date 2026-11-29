@@ -174,7 +174,8 @@ class Orchestrator(threading.Thread):
         return p.unknown > 0 and not self._people_of(p)
 
     def _offer_replace(self, sess: Session, lang: str) -> None:
-        sess.stage, sess.consent_attempts = "await_replace_offer", 0
+        sess.consent_attempts = 0
+        self._set_stage(sess, "await_replace_offer")
         n = self.rt.store.count_people()
         self._say(phrase("replace_offer", phrase_lang("replace_offer", lang), n=n), lang)
 
@@ -198,6 +199,14 @@ class Orchestrator(threading.Thread):
     def _new_session(self, person: dict) -> Session:
         return Session(person_id=person["id"], name=person["name"], lang=person["language"],
                        history=self._resume_history(person["id"]))
+
+    @staticmethod
+    def _set_stage(sess: Session, stage: str) -> None:
+        """Enter a question stage with a fresh answer timer. Plain assignment cannot do this: when a stage is
+        re-entered inside one utterance (setup_more -> setup_name -> setup_more during a blocking photo capture),
+        no tick ever sees the middle value, so the expiry check would keep the stale timer and drop the new
+        question almost immediately."""
+        sess.stage, sess.stage_seen, sess.stage_since = stage, stage, time.time()
 
     def _check_session_expiry(self) -> None:
         sess = self.session
@@ -246,6 +255,13 @@ class Orchestrator(threading.Thread):
                 self._gone_since.pop(pid, None)
         newcomers = [x for x in people if x["id"] not in self._announced]
         if not newcomers:
+            with self._turn_lock:  # nobody new, but the person in view may have changed: keep the session honest
+                sess = self.session
+                if sess and sess.person_id is not None and sess.person_id not in present and people:
+                    primary = self.rt.store.get_person(people[0]["id"])
+                    if primary:
+                        self._end_session("another person arrived")
+                        self.session = self._new_session(primary)
             return
         for x in newcomers:
             self._announced[x["id"]] = now
@@ -313,14 +329,17 @@ class Orchestrator(threading.Thread):
                 if not embs:  # they moved away: try again soon
                     self._last_stranger_prompt = now - self.s.unknown_prompt_cooldown_min * 60 + 30
                     return
-                sess.pending_embs, sess.stage, sess.name_attempts = embs, "await_name_final", 0
+                sess.pending_embs, sess.name_attempts = embs, 0
+                self._set_stage(sess, "await_name_final")
                 self._say(phrase("stranger_photo_taken", phrase_lang("stranger_photo_taken", lang)), lang)
             elif mode == "ask_name":
-                sess.stage, sess.intro_offered, sess.can_enroll, sess.name_attempts = "await_name", True, True, 0
+                sess.intro_offered, sess.can_enroll, sess.name_attempts = True, True, 0
+                self._set_stage(sess, "await_name")
                 self._say(phrase("stranger_ask_name", phrase_lang("stranger_ask_name", lang)), lang)
             else:  # ask_photo
                 key = "stranger_ask_photo_group" if group else "stranger_ask_photo"
-                sess.stage, sess.consent_attempts = "await_photo_consent", 0
+                sess.consent_attempts = 0
+                self._set_stage(sess, "await_photo_consent")
                 self._say(phrase(key, phrase_lang(key, lang)), lang)
             log.info("stranger in view: asked (%s mode)", mode)
 
@@ -402,7 +421,8 @@ class Orchestrator(threading.Thread):
                     if self._should_offer_replace():
                         self._offer_replace(sess, lang)
                     elif sess.can_enroll:
-                        sess.stage, sess.intro_offered = "await_name", True
+                        sess.intro_offered = True
+                        self._set_stage(sess, "await_name")
                         self._say(phrase("meet_ask_name", phrase_lang("meet_ask_name", lang)), lang)
                     else:
                         self._say(phrase("listening", phrase_lang("listening", lang)), lang)
@@ -444,7 +464,7 @@ class Orchestrator(threading.Thread):
                 if self._family_full():
                     self._offer_replace(sess, lang)
                 elif sess.can_enroll:
-                    sess.stage = "await_name"
+                    self._set_stage(sess, "await_name")
                     self._say(phrase("ask_name", phrase_lang("ask_name", lang)), lang)
             sess.last_activity = time.time()
             return reply
@@ -469,7 +489,7 @@ class Orchestrator(threading.Thread):
             return None
         sess.pending_name = name
         if self.s.require_face_consent and not intents.implies_consent(text):
-            sess.stage = "await_consent"
+            self._set_stage(sess, "await_consent")
             self._say(phrase("ask_consent", phrase_lang("ask_consent", lang), name=name), lang)
             return None
         self._enroll(sess, name, lang)
@@ -504,7 +524,8 @@ class Orchestrator(threading.Thread):
                 sess.stage = "chat"
                 self._say(phrase("enroll_fail", phrase_lang("enroll_fail", lang)), lang)
                 return None
-            sess.pending_embs, sess.stage, sess.name_attempts = embs, "await_name_final", 0
+            sess.pending_embs, sess.name_attempts = embs, 0
+            self._set_stage(sess, "await_name_final")
             self._say(phrase("photo_taken_ask_name", phrase_lang("photo_taken_ask_name", lang)), lang)
         elif intents.is_no(text) or sess.consent_attempts >= 1:
             sess.stage = "chat"
@@ -560,7 +581,8 @@ class Orchestrator(threading.Thread):
         if self._family_full():
             self._offer_replace(sess, lang)
             return None
-        sess.stage, sess.name_attempts, sess.pending_name = "setup_name", 0, None
+        sess.name_attempts, sess.pending_name = 0, None
+        self._set_stage(sess, "setup_name")
         self._say(phrase("setup_intro", phrase_lang("setup_intro", lang)), lang)
         return None
 
@@ -585,7 +607,8 @@ class Orchestrator(threading.Thread):
             self._say(phrase("enroll_fail", phrase_lang("enroll_fail", lang)), lang)
             return None
         self._save_person(sess, name, embs, lang)  # says "already known" instead of duplicating
-        sess.stage, sess.name_attempts = "setup_more", 0
+        sess.name_attempts = 0
+        self._set_stage(sess, "setup_more")
         self._say(phrase("setup_more", phrase_lang("setup_more", lang)), lang)
         return None
 
@@ -595,11 +618,12 @@ class Orchestrator(threading.Thread):
             self._say(phrase("setup_done", phrase_lang("setup_done", lang)), lang)
             return None
         if intents.is_yes(text):
-            sess.stage, sess.name_attempts = "setup_name", 0
+            sess.name_attempts = 0
+            self._set_stage(sess, "setup_name")
             self._say(phrase("setup_who_next", phrase_lang("setup_who_next", lang)), lang)
             return None
         if self.rt.decision.extract_name(text):  # they just said the next name
-            sess.stage = "setup_name"
+            self._set_stage(sess, "setup_name")
             return self._stage_setup_name(sess, text, lang)
         sess.name_attempts += 1
         if sess.name_attempts >= 2:
@@ -616,7 +640,8 @@ class Orchestrator(threading.Thread):
                 sess.stage = "chat"
                 self._say(phrase("replace_no_pin", phrase_lang("replace_no_pin", lang)), lang)
                 return None
-            sess.stage, sess.name_attempts = "await_replace_name", 0
+            sess.name_attempts = 0
+            self._set_stage(sess, "await_replace_name")
             self._say(phrase("replace_ask_name", phrase_lang("replace_ask_name", lang)), lang)
         elif intents.is_no(text) or sess.consent_attempts >= 1:
             sess.stage = "chat"
@@ -639,7 +664,8 @@ class Orchestrator(threading.Thread):
                 self._say(phrase("replace_unknown_name", phrase_lang("replace_unknown_name", lang)), lang)
             return None
         sess.pending_pid, sess.pending_name = target["id"], target["name"]
-        sess.stage, sess.consent_attempts = "await_replace_pin", 0
+        sess.consent_attempts = 0
+        self._set_stage(sess, "await_replace_pin")
         self._say(phrase("replace_ask_pin", phrase_lang("replace_ask_pin", lang)), lang)
         return None
 

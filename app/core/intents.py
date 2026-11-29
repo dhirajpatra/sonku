@@ -7,7 +7,7 @@ from difflib import SequenceMatcher
 CANON = "sonku"
 # Common mis-hearings plus the name written in the Indic scripts the Indic STT backend uses.
 ALIASES = {
-    "sonko", "sanku", "sonkoo", "sunku", "sonkhu", "songku", "sonkku", "son ku", "sun ku",
+    "sonko", "sanku", "sonkoo", "sunku", "sonkhu", "songku", "songko", "sonkku", "son ku", "sun ku",
     "सोनकू", "सोनकु", "सोन्कू", "সোনকু", "સોનકુ", "ಸೋನ್ಕು", "சோன்கு", "సోంకు", "സോൻകു",
 }
 GREET_WORDS = {"hi", "hey", "hello", "ok", "okay", "hai", "namaste", "yo"}
@@ -35,7 +35,8 @@ _NAME_PATTERNS = [
     re.compile(r"\b(?:i am|i'm|im|this is|call me|it's|it is)\s+([^\W\d_]+(?:\s+[^\W\d_]+)?)", re.I | re.U),
 ]
 _NAME_STOP = {"fine", "good", "great", "ok", "okay", "here", "back", "sorry", "ready", "not", "the", "a", "an", "your", "so", "just",
-              "and", "but", "or", "then", "also", "please", "can", "could", "would", "will", "because", "from", "is", "are", "yeah", "yes"}
+              "and", "but", "or", "then", "also", "please", "can", "could", "would", "will", "because", "from", "is", "are", "yeah", "yes",
+              "hello", "hi", "hey", "hai", "yo", "namaste", "thanks", "thankyou", "thank"}
 # Words that must never act as wake words even if someone lists them in WAKE_WORDS (they are normal speech).
 _GENERIC = GREET_WORDS | {"yes", "no", "please", "thanks", "thankyou", "sorry", "excuseme", "goodmorning", "goodafternoon",
                           "goodevening", "goodnight", "yeah", "okay"}
