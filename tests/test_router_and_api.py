@@ -75,6 +75,23 @@ def test_people_memory_settings_flow(client, rt):
     assert client.get("/api/people", auth=AUTH).json() == []
 
 
+def test_guided_enroll_and_add_faces(client, rt):
+    from app.vision.presence import Presence
+    from tests.test_orchestrator import FakeFaces, FakeWatcher
+
+    rt.watcher = FakeWatcher(Presence(face_present=True, status="unknown"))
+    rt.faces = FakeFaces()
+    r = client.post("/api/people/enroll_guided", auth=AUTH, headers=H, json={"name": "Asha"}).json()
+    assert r["faces"] == 3 and rt.watcher.reset  # identity reset so she is greeted by name
+    assert client.post("/api/people/enroll_guided", auth=AUTH, headers=H, json={"name": "Ravi"}).status_code == 409
+    pid = rt.store.list_people()[0]["id"]
+    assert client.post("/api/people/999/add_faces", auth=AUTH, headers=H).status_code == 404
+    r = client.post(f"/api/people/{pid}/add_faces", auth=AUTH, headers=H).json()
+    assert r["faces"] == min(6, rt.s.faces_per_person)  # 3 + 3, capped
+    ravi = rt.store.add_person("Ravi")
+    assert client.post(f"/api/people/{ravi}/add_faces", auth=AUTH, headers=H).status_code == 409  # the posing face is Asha
+
+
 def test_chat_logs_and_status(client, rt):
     rt.router.reply_stream = lambda *a, **k: iter(["Pong."])
     out = client.post("/api/chat", auth=AUTH, headers=H, json={"text": "ping"}).json()

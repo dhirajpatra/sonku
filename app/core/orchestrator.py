@@ -2,6 +2,7 @@
 
  known people arrive -> greet them by name (everyone in view), open a session, no wake word needed
  unknown face        -> offer to take a photo / ask the name (UNKNOWN_FACE_MODE), or wait for the wake word
+ "remember my family"-> guided setup: a name, then 3 angled photos (straight/left/right) per person
  quiet after greeting-> start talking by itself: comment on what it sees and offer help
  session open        -> every utterance is a turn until SESSION_TIMEOUT_SEC of silence
 `handle_utterance` holds all the conversation logic and takes plain text, so it is testable without hardware.
@@ -17,7 +18,7 @@ import numpy as np
 
 from app.config import Settings
 from app.core import intents
-from app.core.phrases import join_names, phrase, phrase_lang
+from app.core.phrases import join_names, phrase, phrase_lang, setup_pose_prompts
 from app.llm import prompts
 from app.llm.router import LLMUnavailable
 from app.utils.lang import detect_lang, normalize_lang
@@ -34,7 +35,7 @@ class Session:
     started: float = field(default_factory=time.time)
     last_activity: float = field(default_factory=time.time)
     history: list = field(default_factory=list)  # [(role, text)]
-    # chat | await_name | await_consent | await_photo_consent | await_name_final
+    # chat | await_name | await_consent | await_photo_consent | await_name_final | setup_name | setup_more
     stage: str = "chat"
     pending_name: str | None = None
     pending_embs: list = field(default_factory=list)  # photo templates held in memory until a name is given
@@ -392,12 +393,18 @@ class Orchestrator(threading.Thread):
                 return self._stage_photo_consent(sess, text, lang)
             if sess.stage == "await_name_final":
                 return self._stage_name_final(sess, text, lang)
+            if sess.stage == "setup_name":
+                return self._stage_setup_name(sess, text, lang)
+            if sess.stage == "setup_more":
+                return self._stage_setup_more(sess, text, lang)
             if intents.is_forget(text):
                 return self._forget(sess, lang)
             if intents.is_goodbye(text):
                 self._say(phrase("bye", phrase_lang("bye", lang)), lang)
                 self._end_session("goodbye")
                 return None
+            if intents.is_setup_family(text):
+                return self._setup_start(sess, lang)
             reply = self._chat(sess, text, lang, stt_ms=stt_ms)
             if sess.can_enroll and not sess.intro_offered and sess.person_id is None:
                 sess.intro_offered, sess.stage = True, "await_name"
@@ -507,6 +514,60 @@ class Orchestrator(threading.Thread):
             sess.person_id, sess.name = pid, name
         log.info("enrolled %s with %d face templates", name, len(embs))
         self._say(phrase("enrolled", phrase_lang("enrolled", lang), name=name), lang)
+
+    # -- family setup: "remember my family" -> name, then 3 angled photos per person ---------------
+    def _setup_start(self, sess: Session, lang: str) -> None:
+        if not (self.rt.watcher and self.rt.faces):
+            self._say(phrase("setup_no_camera", phrase_lang("setup_no_camera", lang)), lang)
+            return None
+        sess.stage, sess.name_attempts, sess.pending_name = "setup_name", 0, None
+        self._say(phrase("setup_intro", phrase_lang("setup_intro", lang)), lang)
+        return None
+
+    def _stage_setup_name(self, sess: Session, text: str, lang: str) -> None:
+        if intents.is_stop(text) or intents.is_goodbye(text):
+            sess.stage = "chat"
+            self._say(phrase("setup_cancelled", phrase_lang("setup_cancelled", lang)), lang)
+            return None
+        name = self.rt.decision.extract_name(text)
+        if not name:
+            sess.name_attempts += 1
+            if sess.name_attempts >= 2:
+                sess.stage = "chat"
+                self._say(phrase("skip_name", phrase_lang("skip_name", lang)), lang)
+            else:
+                self._say(phrase("ask_name_again", phrase_lang("ask_name_again", lang)), lang)
+            return None
+        prompts = setup_pose_prompts(name, lang)
+        embs = self.rt.watcher.capture_guided(prompts, say=lambda t: self._say(t, lang))
+        if not embs:  # they walked away mid-setup
+            sess.stage = "chat"
+            self._say(phrase("enroll_fail", phrase_lang("enroll_fail", lang)), lang)
+            return None
+        self._save_person(sess, name, embs, lang)  # says "already known" instead of duplicating
+        sess.stage, sess.name_attempts = "setup_more", 0
+        self._say(phrase("setup_more", phrase_lang("setup_more", lang)), lang)
+        return None
+
+    def _stage_setup_more(self, sess: Session, text: str, lang: str) -> None:
+        if intents.is_no(text) or intents.is_goodbye(text) or intents.is_stop(text):
+            sess.stage = "chat"
+            self._say(phrase("setup_done", phrase_lang("setup_done", lang)), lang)
+            return None
+        if intents.is_yes(text):
+            sess.stage, sess.name_attempts = "setup_name", 0
+            self._say(phrase("setup_who_next", phrase_lang("setup_who_next", lang)), lang)
+            return None
+        if self.rt.decision.extract_name(text):  # they just said the next name
+            sess.stage = "setup_name"
+            return self._stage_setup_name(sess, text, lang)
+        sess.name_attempts += 1
+        if sess.name_attempts >= 2:
+            sess.stage = "chat"
+            self._say(phrase("setup_done", phrase_lang("setup_done", lang)), lang)
+        else:
+            self._say(phrase("setup_more", phrase_lang("setup_more", lang)), lang)
+        return None
 
     def _forget(self, sess: Session, lang: str) -> None:
         if sess.person_id:

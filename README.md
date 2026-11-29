@@ -49,8 +49,8 @@ sudo systemctl enable sonku    # start on boot (install_service.sh already does 
 Admin panel: `http://<pi-ip>:8000` (user `ADMIN_USER`, password `ADMIN_PASSWORD`). It is HTTP on your LAN, so do not expose the port to the internet.
 
 ## How it behaves
-1. **Known face** in view for ~2 s: greets by name in that person's last language and keeps listening, no wake word. Not greeted again within `GREET_COOLDOWN_MIN`.
-2. **Unknown face**: silent until the wake word. Then it asks the name, asks permission ("may I remember your face?"), and stores 3 face templates. Say "forget me" to delete your face and conversations.
+1. **Known face**: greeted by name in that person's last language once recognised (usually within ~10 s of being noticed) and keeps listening, no wake word. Not greeted again within `GREET_COOLDOWN_MIN`.
+2. **Unknown face**: after `UNKNOWN_CONFIRM_SEC` (3 s) in view Sonku offers to remember them (see Strangers below), or just say "sonku". It asks the name, asks permission ("may I remember your face?"), and stores face templates. Say "forget me" to delete your face and conversations. To enrol the whole household up front, say "remember my family".
 3. **Conversation** ends after `SESSION_TIMEOUT_SEC` of silence, on "goodbye", or when the person walks away.
 4. **Camera frame** goes to the LLM only when the question is about what Sonku can see.
 5. **Faces are overwritten monthly**: when a person is recognised and their newest template is older than `FACE_REFRESH_DAYS` (30), a fresh one is stored and the oldest is dropped (max `FACES_PER_PERSON`). Templates not refreshed for `FACE_MAX_AGE_DAYS` (90) are deleted.
@@ -80,7 +80,7 @@ shows the choice and has a *Rescan* button. `diagnose.py audio` prints the same 
 - No sound server? Set `AUDIO_BACKEND=alsa` and use `AUDIO_INPUT_MATCH` / `AUDIO_OUTPUT_DEVICE`.
 
 ## Behaving like a family member
-- **Everyone in view.** Every face (up to 4) is recognised each time, not just the biggest. Several known people arriving
+- **Everyone in view.** Every face (up to `FACE_MAX_PEOPLE`, 6) is recognised each time, not just the biggest. Several known people arriving
   together get one greeting ("Hello Asha and Ravi!"); someone who arrives later is greeted alone. The language model is told who
   is in view, so it can talk to the right people. The dashboard shows "3 face(s): Asha, Ravi, 1 unknown".
 - **Strangers** (`UNKNOWN_FACE_MODE`, also in Settings): `ask_photo` (default) asks "May I take your photo so I can remember
@@ -88,6 +88,10 @@ shows the choice and has a *Rescan* button. `diagnose.py audio` prints the same 
   photo is held in memory and saved only once a name is given, and dropped if they say no or give no name. `ask_name` asks who
   they are first. `wake_word` stays quiet until "sonku". An unknown face must stay in view `UNKNOWN_CONFIRM_SEC` (3 s), and after
   asking one stranger Sonku waits `UNKNOWN_PROMPT_COOLDOWN_MIN` (20 min) before asking again.
+- **Family setup.** Say "remember my family" (or use Guided 3-angle capture in the admin panel): Sonku asks each person's
+  name, then speaks straight / turn-left / turn-right prompts and saves one template per angle, and keeps going until you
+  say there is nobody else. People enrolled earlier can gain angled views from the People tab (*Add angles*), which refuses
+  if the posing face matches someone else.
 - **Talking first.** After greeting someone, if they stay quiet for `PROACTIVE_IDLE_SEC` (6 s), Sonku takes a camera frame and
   says something like a family member would: what it can see (people, what they are doing or wearing, the table, the room) and a
   friendly question or offer of help, asking who an unknown person is. It is dropped if the person speaks first.
@@ -98,13 +102,16 @@ shows the choice and has a *Rescan* button. `diagnose.py audio` prints the same 
 
 ## Recognition: how faces are followed
 Each face in view is tracked from frame to frame and identified on its own, so several people are recognised at the same
-time (`FACE_MAX_PEOPLE`, default 6). A new face is sampled every frame (the loop speeds up to 0.25 s while someone is being
-identified); one strong match is enough, a weaker one needs two samples that agree, and the last few frames are averaged to
-smooth out blur. A known face is re-checked every 2 s, so a different person sitting in the same spot is noticed. Faces are tried
-from `FACE_MIN_WIDTH_PX` (48 at 640 px wide), but a face is only called a *stranger* if it is at least
+time (`FACE_MAX_PEOPLE`, default 6). A new face is sampled every `PRESENCE_IDENTIFY_SEC` (10 s) while it is being
+identified; one strong match is enough, a weaker one needs two samples that agree, and the last few frames are averaged to
+smooth out blur. A known face is re-checked every `PRESENCE_VERIFY_SEC` (10 s) and a stranger
+every `PRESENCE_UNKNOWN_RECHECK_SEC` (10 s), so a different person sitting in the same spot is still noticed while the Pi idles.
+Faces are tried from `FACE_MIN_WIDTH_PX` (48 at 640 px wide), but a face is only called a *stranger* if it is at least
 `FACE_UNKNOWN_MIN_WIDTH_PX` (70) wide, because small faces are unreliable and a known family member at the back of the room should
-not be asked for a photo. Enrolment stores `ENROLL_TEMPLATES` (5) templates 0.7 s apart; turn your head slightly while it
-captures. Further looks are learned automatically up to `FACES_PER_PERSON` (6).
+not be asked for a photo. Say "remember my family" (or use Guided 3-angle capture in the admin panel) to enrol each person with
+straight, left and right views; quick enrolment instead stores `ENROLL_TEMPLATES` (5) templates 0.7 s apart. People enrolled
+earlier can gain angled views from the People tab (*Add angles*). Further looks are learned automatically up to
+`FACES_PER_PERSON` (6). With nobody in view the loop idles at `PRESENCE_INTERVAL_SEC`.
 `python scripts/diagnose.py faces` prints every face it sees, how wide it is, who it matches and the score.
 For people far from the camera use `CAMERA_WIDTH=1280`, `CAMERA_HEIGHT=720`: faces are found on a smaller copy
 (`FACE_DETECT_MAX_SIDE`) but recognised from the sharp full-size pixels.
@@ -136,7 +143,7 @@ First run `~/robot_env/bin/python scripts/check_install.py`: it checks the code 
 | face models missing | `python scripts/download_models.py`, or download the two `.onnx` files into `models/` |
 | never hears you | `diagnose.py devices`, then `mic`; lower `VAD_MIN_RMS` |
 | no sound | `AUDIO_OUTPUT_DEVICE`, `aplay -l`; test with `diagnose.py speaker` |
-| wrong person recognised | raise `FACE_MATCH_THRESHOLD` (stricter) in Settings |
+| wrong person recognised | raise `FACE_MATCH_THRESHOLD` (stricter) in Settings, or add angled templates (People tab) |
 | forgot the admin password | read the generated one in `./logs.sh`, or set `ADMIN_PASSWORD` |
 
 ## Development (no hardware)

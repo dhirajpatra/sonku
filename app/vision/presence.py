@@ -3,11 +3,12 @@
 Every face in view is followed as its own *track* from frame to frame, so several people are recognised at
 the same time and each one is identified independently:
 
-  new track      -> sampled every frame; identified from the average of its last few embeddings.
+  new track      -> sampled every PRESENCE_IDENTIFY_SEC; identified from the average of its last few embeddings.
                     One strong match is enough; a weaker match needs two samples that agree.
-  known track    -> re-checked every VERIFY_SEC; disagreeing checks send it back to "new"
+  known track    -> re-checked every PRESENCE_VERIFY_SEC; disagreeing checks send it back to "new"
                     (a different person sat down in the same spot).
-  unknown track  -> a face close enough to judge that nobody recognises; re-checked every few seconds.
+  unknown track  -> a face close enough to judge that nobody recognises; re-checked every
+                    PRESENCE_UNKNOWN_RECHECK_SEC.
 
   people   - known people currently in view, closest (largest face) first
   unknown  - strangers currently in view (only faces large enough to judge fairly count)
@@ -72,9 +73,8 @@ class Track:
 
 class PresenceWatcher(threading.Thread):
     TRACK_TTL = 1.5          # a face unseen this long is gone
-    VERIFY_SEC = 2.0         # how often a known face is re-checked
-    UNKNOWN_RECHECK_SEC = 2.0
     STRONG_MARGIN = 0.15     # a match this far above the threshold is accepted from a single sample
+    POSE_SIMILARITY = 0.9    # a guided pose counts as a new angle below this cosine to earlier poses
 
     def __init__(self, s: Settings, camera: Camera, faces: FaceEngine, store: MemoryStore, cache=None):
         super().__init__(daemon=True, name="presence")
@@ -132,6 +132,52 @@ class PresenceWatcher(threading.Thread):
             time.sleep(spacing)
         return out
 
+    def capture_guided(self, prompts: list[str], say=None, per_pose_timeout: float = 12.0,
+                       settle_sec: float = 2.0, unknown_only: bool = False) -> list[np.ndarray]:
+        """Capture one embedding per prompt (straight / left / right ...). Each prompt is spoken via
+        say(text) first, so the person turns while it plays. Returns one embedding per pose captured;
+        the list may be short (or empty) if the person walked away mid-setup."""
+        out: list[np.ndarray] = []
+        for prompt in prompts:
+            if say is not None:
+                say(prompt)
+            emb = self._capture_pose(out, per_pose_timeout, settle_sec, unknown_only)
+            if emb is None:
+                break
+            out.append(emb)
+        return out
+
+    def _capture_pose(self, existing: list[np.ndarray], timeout: float, settle_sec: float,
+                      unknown_only: bool) -> np.ndarray | None:
+        """One good embedding, preferring a view that looks different from `existing` (a real head turn,
+        not the same frame twice). Falls back to the least-similar view seen rather than failing."""
+        self._reload_gallery()
+        end, settle_end = time.time() + timeout, time.time() + min(settle_sec, timeout)
+        best: np.ndarray | None = None
+        best_sim = 2.0
+        while time.time() < end:
+            frame = self.camera.read()
+            if frame is not None:
+                min_w = self.s.face_unknown_min_width_px * (frame.shape[1] / 640.0)
+                rows = [r for r in self.faces.detect(frame)[: self.s.face_max_people] if r[2] >= min_w]
+                cands = []
+                for row in rows:
+                    emb = self.faces.embed(frame, row)
+                    if unknown_only and self._match(emb)[0] is not None:
+                        continue
+                    cands.append((float(row[2] * row[3]), emb))
+                if cands:
+                    emb = max(cands, key=lambda c: c[0])[1]
+                    sim = max((float(np.dot(emb, e)) for e in existing), default=-1.0)  # embeddings are unit length
+                    if sim < best_sim:
+                        best, best_sim = emb, sim
+                    if not existing or sim < self.POSE_SIMILARITY:
+                        return emb
+                    if time.time() >= settle_end:
+                        return best
+            time.sleep(0.3)
+        return best
+
     # -- thread -----------------------------------------------------------------
     def run(self) -> None:
         interval = self.s.presence_interval_sec if self.camera.fast else max(2.0, self.s.presence_interval_sec)
@@ -148,7 +194,7 @@ class PresenceWatcher(threading.Thread):
             except Exception:
                 log.exception("presence step failed")
                 time.sleep(1.0)
-            fast = 0.25 if (busy and self.camera.fast) else interval  # look quicker while someone is being identified
+            fast = self.s.presence_identify_sec if (busy and self.camera.fast) else interval  # look quicker while someone is being identified
             self._stop_evt.wait(max(0.05, fast - (time.time() - t0)))
 
     def _reload_gallery(self) -> None:
@@ -180,8 +226,10 @@ class PresenceWatcher(threading.Thread):
 
     def _due(self, t: Track, now: float) -> bool:
         if t.state == "new":
-            return now - t.last_sample >= (0.0 if now - t.first_seen < 6.0 else 2.0)
-        return now - t.last_sample >= (self.VERIFY_SEC if t.state == "known" else self.UNKNOWN_RECHECK_SEC)
+            return now - t.last_sample >= (0.0 if now - t.first_seen < 6.0 else self.s.presence_unknown_recheck_sec)
+        if t.state == "known":
+            return now - t.last_sample >= self.s.presence_verify_sec
+        return now - t.last_sample >= self.s.presence_unknown_recheck_sec
 
     def _step(self, frame: np.ndarray, now: float) -> bool:
         """Process one frame. Returns True while someone is still being identified (the loop then runs faster)."""

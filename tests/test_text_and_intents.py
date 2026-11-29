@@ -52,6 +52,15 @@ def test_name_stops_at_filler_and_consent_is_implied():
     assert I.is_yes("go ahead") and I.is_yes("yeah sure") and not I.is_yes("has it taken")
 
 
+def test_family_setup_intent():
+    assert I.is_setup_family("remember my family") and I.is_setup_family("can you please remember my family")
+    assert I.is_setup_family("add a family member") and I.is_setup_family("set up our faces")
+    assert I.is_setup_family("remember me") and I.is_setup_family("learn our faces")
+    assert not I.is_setup_family("do you remember me")  # a question, not a setup request
+    assert not I.is_setup_family("who am i") and not I.is_setup_family("what is the weather")
+    assert I.is_stop("stop") and I.is_stop("cancel that") and not I.is_stop("tell me a story")
+
+
 def test_generic_words_in_wake_words_do_not_trigger():
     noisy = ["sonku", "hi", "hello", "yes", "no", "please", "good morning", "okay"]
     assert not I.find_wake_word("hello there how are you", noisy)[0]

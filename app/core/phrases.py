@@ -64,7 +64,27 @@ PHRASES: dict[str, dict[str, str]] = {
     "forgot_none": {"en": "I don't have anything stored about you.", "hi": "मेरे पास आपके बारे में कुछ भी सहेजा हुआ नहीं है।"},
     "bye": {"en": "Goodbye! Say my name whenever you need me.", "hi": "अलविदा! ज़रूरत हो तो मेरा नाम पुकारिए।"},
     "llm_down": {"en": "Sorry, I can't reach my brain right now. Please try again in a moment.", "hi": "माफ़ कीजिए, अभी मैं जवाब नहीं दे पा रहा। थोड़ी देर बाद कोशिश कीजिए।"},
+    "setup_intro": {
+        "en": "Great, let's remember your family! Who is the first person? Please tell me their name.",
+        "hi": "बहुत अच्छा, चलिए आपके परिवार को याद करते हैं! पहला व्यक्ति कौन है? कृपया उनका नाम बताइए।",
+    },
+    "setup_who_next": {"en": "Who's next? What's their name?", "hi": "अगला कौन है? उनका नाम क्या है?"},
+    "setup_pose_straight": {"en": "{name}, please look straight at me.", "hi": "{name}, कृपया सीधे मेरी ओर देखिए।"},
+    "setup_pose_left": {"en": "Now slowly turn your head to your left.", "hi": "अब धीरे से अपना सिर बाईं ओर घुमाइए।"},
+    "setup_pose_right": {"en": "Now slowly turn your head to your right.", "hi": "अब धीरे से अपना सिर दाईं ओर घुमाइए।"},
+    "setup_more": {
+        "en": "Anyone else to remember? Say yes to add another person, or no if we're done.",
+        "hi": "क्या किसी और को याद रखना है? किसी और को जोड़ने के लिए हाँ कहें, या हो गया हो तो ना कहें।",
+    },
+    "setup_done": {"en": "All done! I'll recognise everyone now.", "hi": "हो गया! अब मैं सबको पहचान लूँगा।"},
+    "setup_cancelled": {"en": "Okay, stopping the family setup.", "hi": "ठीक है, परिवार सेटअप रोक रहा हूँ।"},
+    "setup_no_camera": {
+        "en": "I can't see right now. My camera isn't available, so I can't learn faces.",
+        "hi": "मैं अभी देख नहीं पा रहा। मेरा कैमरा उपलब्ध नहीं है, इसलिए चेहरे नहीं सीख सकता।",
+    },
 }
+
+SETUP_POSES = ("setup_pose_straight", "setup_pose_left", "setup_pose_right")
 
 
 def phrase(key: str, lang: str = "en", **fmt) -> str:
@@ -75,6 +95,11 @@ def phrase(key: str, lang: str = "en", **fmt) -> str:
 def phrase_lang(key: str, lang: str) -> str:
     """Language the phrase is actually written in (English when that language has no translation)."""
     return lang if lang in PHRASES[key] else "en"
+
+
+def setup_pose_prompts(name: str, lang: str) -> list[str]:
+    """Spoken prompts for guided enrolment: straight, left, right (extra format args are ignored)."""
+    return [phrase(key, phrase_lang(key, lang), name=name) for key in SETUP_POSES]
 
 
 _AND = {"en": "and", "hi": "और", "bn": "এবং", "ta": "மற்றும்", "te": "మరియు", "kn": "ಮತ್ತು", "mr": "आणि",

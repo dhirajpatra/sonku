@@ -10,6 +10,8 @@ FRAME = np.zeros((480, 640, 3), np.uint8)  # real size: the 'too small to judge'
 
 
 def watcher(rt, people=(1, 2)):
+    rt.s.presence_verify_sec = 2.0  # pin the timing these tests exercise (.env may set slower values)
+    rt.s.presence_unknown_recheck_sec = 2.0
     vec = vectors()
     ids = {}
     for i in people:

@@ -61,6 +61,9 @@ EDITABLE: dict[str, tuple[str, str, list[str] | None]] = {
     "ollama_model": ("str", "Local model (Ollama tag)", None),
     "greeting_enabled": ("bool", "Greet known people", None),
     "greet_cooldown_min": ("float", "Greeting cooldown (minutes)", None),
+    "presence_identify_sec": ("float", "Loop pace while identifying a new face (seconds)", None),
+    "presence_verify_sec": ("float", "Re-check interval for known faces (seconds)", None),
+    "presence_unknown_recheck_sec": ("float", "Re-check interval for unknown faces (seconds)", None),
     "session_timeout_sec": ("int", "Conversation timeout (seconds)", None),
     "require_face_consent": ("bool", "Ask before remembering a face", None),
     "face_match_threshold": ("float", "Face match threshold (cosine, higher is stricter)", None),
@@ -122,6 +125,9 @@ class Settings:
     camera_rotate_180: bool
     vision_max_side: int
     presence_interval_sec: float
+    presence_identify_sec: float
+    presence_verify_sec: float
+    presence_unknown_recheck_sec: float
     absence_sec: float
     face_min_width_px: int
     face_unknown_min_width_px: int
@@ -218,6 +224,9 @@ class Settings:
             camera_rotate_180=_b("CAMERA_ROTATE_180", True),
             vision_max_side=_i("VISION_MAX_SIDE", 1024),
             presence_interval_sec=_f("PRESENCE_INTERVAL_SEC", 0.7),
+            presence_identify_sec=_f("PRESENCE_IDENTIFY_SEC", 10.0),
+            presence_verify_sec=_f("PRESENCE_VERIFY_SEC", 2.0),
+            presence_unknown_recheck_sec=_f("PRESENCE_UNKNOWN_RECHECK_SEC", 2.0),
             absence_sec=_f("ABSENCE_SEC", 8.0),
             face_min_width_px=_i("FACE_MIN_WIDTH_PX", 48),
             face_unknown_min_width_px=_i("FACE_UNKNOWN_MIN_WIDTH_PX", 70),

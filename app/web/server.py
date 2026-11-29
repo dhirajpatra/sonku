@@ -14,6 +14,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
 from app import __version__
+from app.core.phrases import setup_pose_prompts
 from app.logging_setup import RING
 from app.runtime import Runtime
 
@@ -23,6 +24,11 @@ STATIC = Path(__file__).parent / "static"
 
 class NameBody(BaseModel):
     name: str = Field(min_length=1, max_length=60)
+
+
+class GuidedBody(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    lang: str = "en"
 
 
 class SayBody(BaseModel):
@@ -102,6 +108,49 @@ def create_app(rt: Runtime) -> FastAPI:
         rt.store.mark_greeted(pid)
         log.info("admin enrolled %s", body.name)
         return {"id": pid, "faces": len(embs)}
+
+    @api.post("/people/enroll_guided")
+    def enroll_guided(body: GuidedBody) -> dict:
+        """Guided enrolment: Sonku speaks straight/left/right prompts and saves one template per angle."""
+        if not rt.watcher:
+            raise HTTPException(503, "Camera or face models are not available")
+        embs = rt.watcher.capture_guided(setup_pose_prompts(body.name, body.lang),
+                                         say=lambda t: rt.orch.say(t, body.lang))
+        if not embs:
+            raise HTTPException(422, "No face seen. The person should face Sonku and follow its instructions.")
+        known, _ = rt.faces.match(embs[0], rt.store.gallery())
+        if known:
+            raise HTTPException(409, f"This face is already stored as '{rt.store.get_person(known)['name']}'")
+        pid = rt.store.add_person(body.name)
+        for e in embs:
+            rt.store.add_face(pid, e)
+        rt.store.mark_greeted(pid)
+        rt.watcher.reset_identity()  # re-identify immediately so the new person is greeted by name
+        log.info("admin guided-enrolled %s with %d angles", body.name, len(embs))
+        return {"id": pid, "faces": len(embs)}
+
+    @api.post("/people/{pid}/add_faces")
+    def add_faces(pid: int) -> dict:
+        """Capture 3 more angled templates for someone already enrolled (oldest pruned past the cap)."""
+        person = rt.store.get_person(pid)
+        if not person:
+            raise HTTPException(404, "No such person")
+        if not rt.watcher:
+            raise HTTPException(503, "Camera or face models are not available")
+        embs = rt.watcher.capture_guided(setup_pose_prompts(person["name"], person["language"]),
+                                         say=lambda t: rt.orch.say(t, person["language"]))
+        if not embs:
+            raise HTTPException(422, "No face seen. The person should face Sonku and follow its instructions.")
+        known, _ = rt.faces.match(embs[0], rt.store.gallery())
+        if known is not None and known != pid:
+            raise HTTPException(409, f"That looks like '{rt.store.get_person(known)['name']}', not '{person['name']}'")
+        for e in embs:
+            rt.store.add_face(pid, e)
+        rt.store.prune_faces(pid, s.faces_per_person)
+        rt.watcher.reset_identity()
+        total = rt.store.face_count(pid)
+        log.info("admin added %d angled templates to %s (now %d)", len(embs), person["name"], total)
+        return {"id": pid, "faces": total}
 
     @api.patch("/people/{pid}")
     def rename(pid: int, body: NameBody) -> dict:

@@ -14,8 +14,17 @@ class FakeWatcher:
     def capture_embeddings(self, n=3, **kw):
         return [np.ones(128, dtype=np.float32) / np.sqrt(128) for _ in range(n)]
 
+    def capture_guided(self, prompts, say=None, **kw):
+        if say is not None:
+            for p in prompts:
+                say(p)
+        return [np.ones(128, dtype=np.float32) / np.sqrt(128) for _ in prompts]
+
     def reset_identity(self):
         self.reset = True
+
+    def stop(self):
+        pass
 
 
 class FakeFaces:

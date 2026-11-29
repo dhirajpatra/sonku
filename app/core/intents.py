@@ -20,6 +20,13 @@ NO = {"no", "nope", "nah", "dont", "don't", "do not", "never", "nahi", "nahin", 
 
 _FORGET = re.compile(r"\b(forget (me|my face|who i am)|delete (me|my (face|data|profile))|remove (me|my (face|data)))\b", re.I)
 _BYE = re.compile(r"\b(good ?bye|bye( bye)?|good night|that'?s all|stop listening|see you( later)?|alvida)\b", re.I)
+_STOP = re.compile(r"\b(stop|cancel|never ?mind|forget it)\b", re.I)
+_SETUP = re.compile(
+    r"\b(remember my family|add (a )?family member|family setup|family enrolment|"
+    r"setup (our |my |the )?faces?|set ?up (our |my |the )?(family|faces?)|"
+    r"remember (me|this person|this face)|add (me|a new person|someone new)|"
+    r"new family member|learn (my|our|this|the) faces?)\b", re.I)
+_SETUP_QUESTION = re.compile(r"\b(do you remember|did you (forget|remember)|have we met|who am i)\b", re.I)
 _VISION = re.compile(
     r"\b(see|look|looking|show|showing|holding|wearing|picture|photo|camera|in front of me|"
     r"what is this|what'?s this|read (this|that)|how do i look|who is (this|that))\b", re.I)
@@ -111,6 +118,15 @@ def is_forget(text: str) -> bool:
 
 def is_goodbye(text: str) -> bool:
     return bool(_BYE.search(text))
+
+
+def is_stop(text: str) -> bool:
+    return bool(_STOP.search(text))
+
+
+def is_setup_family(text: str) -> bool:
+    """True for an explicit 'learn our faces' request. 'Do you remember me?' is a question, not setup."""
+    return bool(_SETUP.search(text)) and not bool(_SETUP_QUESTION.search(text))
 
 
 def vision_hint(text: str) -> bool:

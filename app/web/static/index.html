@@ -94,8 +94,8 @@
 
   <section id="people">
     <div class="card"><h2>Add someone from the camera</h2>
-      <div class="row"><input type="text" id="enroll-name" placeholder="Name"><button class="btn" id="btn-enroll">Capture face and save</button></div>
-      <p class="muted">The person stands in front of Sonku. Only a numeric face template is saved, never a photo.</p>
+      <div class="row"><input type="text" id="enroll-name" placeholder="Name"><button class="btn" id="btn-enroll-guided">Guided 3-angle capture</button><button class="btn quiet" id="btn-enroll">Quick capture</button></div>
+      <p class="muted">Guided is best for family: Sonku speaks instructions and saves straight, left and right views. Only a numeric face template is saved, never a photo.</p>
     </div>
     <div class="card"><h2>People Sonku remembers</h2><div class="scroll"><table id="people-table"></table></div>
       <div class="row" style="margin-top:12px"><button class="btn danger" id="btn-wipe">Delete everyone</button></div>
@@ -207,6 +207,7 @@ async function loadPeople() {
   for (const p of rows) {
     t.append(el("tr", {}, el("td", {}, p.name), el("td", {}, p.language), el("td", {}, p.face_count), el("td", {}, fmtTime(p.face_updated)), el("td", {}, fmtTime(p.last_seen)), el("td", {}, p.interaction_count),
       el("td", { class: "row" },
+        el("button", { class: "btn quiet", onclick: async () => { await act(async () => { toast("Follow Sonku's spoken instructions…"); const r = await api("/people/" + p.id + "/add_faces", "POST"); loadPeople(); toast("Saved, " + p.name + " now has " + r.faces + " templates"); }); } }, "Add angles"),
         el("button", { class: "btn quiet", onclick: async () => { const n = prompt("New name", p.name); if (n) { await act(() => api("/people/" + p.id, "PATCH", { name: n }), "Renamed"); loadPeople(); } } }, "Rename"),
         el("button", { class: "btn danger", onclick: async () => { if (confirm("Delete " + p.name + ", their face and all their conversations?")) { await act(() => api("/people/" + p.id, "DELETE"), "Deleted"); loadPeople(); } } }, "Delete"))));
   }
@@ -241,6 +242,7 @@ $("btn-pause").onclick = () => act(async () => { await api("/control/" + ($("btn
 $("btn-end").onclick = () => act(async () => { await api("/control/end-session", "POST"); refresh(); }, "Conversation ended");
 $("btn-chat").onclick = () => act(async () => { $("chat-out").textContent = "…"; const r = await api("/chat", "POST", { text: $("chat-text").value, speak: $("chat-speak").checked }); $("chat-out").textContent = r.reply; refresh(); });
 $("btn-enroll").onclick = () => act(async () => { const n = $("enroll-name").value.trim(); if (!n) throw new Error("Enter a name first"); toast("Look at the camera…"); await api("/people/enroll", "POST", { name: n }); $("enroll-name").value = ""; loadPeople(); toast("Saved " + n); });
+$("btn-enroll-guided").onclick = () => act(async () => { const n = $("enroll-name").value.trim(); if (!n) throw new Error("Enter a name first"); toast("Follow Sonku's spoken instructions…"); const r = await api("/people/enroll_guided", "POST", { name: n }); $("enroll-name").value = ""; loadPeople(); toast("Saved " + n + " with " + r.faces + " angles"); });
 $("btn-wipe").onclick = () => act(async () => { if (confirm("Delete EVERY person, face and conversation? This cannot be undone.")) { await api("/people?confirm=yes", "DELETE"); loadPeople(); toast("Everything deleted"); } });
 $("btn-clear-chats").onclick = () => act(async () => { if (confirm("Delete all stored conversations?")) { await api("/interactions", "DELETE"); loadChats(); toast("Conversations deleted"); } });
 $("btn-save").onclick = () => act(async () => { const v = {}; for (const i of document.querySelectorAll("#settings-form [data-key]")) v[i.dataset.key] = i.value; await api("/settings", "PUT", v); toast("Settings saved"); });
