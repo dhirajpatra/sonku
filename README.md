@@ -77,6 +77,7 @@ shows the choice and has a *Rescan* button. `diagnose.py audio` prints the same 
 - The service must reach your PipeWire session: `sudo loginctl enable-linger $USER` and keep
   `Environment=XDG_RUNTIME_DIR=/run/user/<uid>` (`id -u`) in `sonku.service` (the template does this).
 - No sound server? Set `AUDIO_BACKEND=alsa` and use `AUDIO_INPUT_MATCH` / `AUDIO_OUTPUT_DEVICE`.
+- `AUDIO_OUTPUT_VOLUME` (100) scales Sonku's voice up/down; also adjustable live in Settings.
 
 ## Behaving like a family member
 - **Everyone in view.** Every face (up to `FACE_MAX_PEOPLE`, 6) is recognised each time, not just the biggest. Several known people arriving

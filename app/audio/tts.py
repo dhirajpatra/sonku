@@ -67,6 +67,11 @@ class TTS:
         self._counter += 1
         return os.path.join(tempfile.gettempdir(), f"sonku_tts_{os.getpid()}_{self._counter}.{ext}")
 
+    def _vol_args(self) -> list[str]:
+        """sox volume effect for AUDIO_OUTPUT_VOLUME (empty at 100%, so the default path is unchanged)."""
+        gain = min(max(int(self.s.audio_output_volume), 0), 100) / 100.0
+        return [] if gain == 1.0 else ["vol", f"{gain:.3f}"]
+
     def _synth(self, text: str, lang: str) -> str | None:
         text = clean_for_tts(text)
         if not text:
@@ -80,7 +85,7 @@ class TTS:
 
             mp3, wav = self._tmp("mp3"), self._tmp("wav")
             gTTS(text=text, lang=lang, tld=self.s.gtts_tld if lang == "en" else "com").save(mp3)
-            subprocess.run(["sox", mp3, "-r", "48000", "-c", "2", wav], check=True,
+            subprocess.run(["sox", mp3, "-r", "48000", "-c", "2", wav, *self._vol_args()], check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             os.unlink(mp3)
             return wav

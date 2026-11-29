@@ -77,6 +77,21 @@ def test_pulse_mode_plays_through_default_sink(rt, monkeypatch):
     assert r.player_cmd("/tmp/x.wav") == ["paplay", "/tmp/x.wav"]
 
 
+def test_output_volume_adds_sox_gain(rt):
+    from app.audio.tts import TTS
+    tts = TTS(rt.s)
+    assert tts._vol_args() == []  # 100% default: the sox command is unchanged
+    rt.s.audio_output_volume = 50
+    assert tts._vol_args() == ["vol", "0.500"]
+    rt.s.audio_output_volume = 0
+    assert tts._vol_args() == ["vol", "0.000"]
+    try:
+        rt.s.set_value("audio_output_volume", 150)
+        raise AssertionError("should be rejected")
+    except ValueError:
+        pass
+
+
 def test_audio_priority_validation(rt):
     assert rt.s.set_value("audio_priority", "USB, bluetooth") == "usb,bluetooth"
     try:

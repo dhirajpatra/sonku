@@ -79,6 +79,7 @@ EDITABLE: dict[str, tuple[str, str, list[str] | None]] = {
     "thinking_cue": ("bool", "Say \"let me think\" while a slow answer is on its way", None),
     "adaptive_effort": ("bool", "Lighter thinking for short casual questions", None),
     "audio_priority": ("str", "Audio device priority (bluetooth, usb, other)", None),
+    "audio_output_volume": ("int", "Speaker volume for Sonku's voice (0-100)", None),
 }
 
 
@@ -115,6 +116,7 @@ class Settings:
     audio_output_device: str
     audio_backend: str
     audio_priority: str
+    audio_output_volume: int
     vad_min_rms: float
     vad_silence_sec: float
     max_utterance_sec: float
@@ -217,6 +219,7 @@ class Settings:
             audio_output_device=_s("AUDIO_OUTPUT_DEVICE", "default"),
             audio_backend=_s("AUDIO_BACKEND", "auto").lower(),
             audio_priority=_s("AUDIO_PRIORITY", "bluetooth,usb,other").lower().replace(" ", ""),
+            audio_output_volume=_i("AUDIO_OUTPUT_VOLUME", 100),
             vad_min_rms=_f("VAD_MIN_RMS", 350.0),
             vad_silence_sec=_f("VAD_SILENCE_SEC", 0.9),
             max_utterance_sec=_f("MAX_UTTERANCE_SEC", 30.0),
@@ -298,6 +301,8 @@ class Settings:
             raise ValueError(f"{key} must not be negative")
         if key == "face_match_threshold" and not (0.1 <= val <= 0.9):
             raise ValueError("face_match_threshold must be between 0.1 and 0.9")
+        if key == "audio_output_volume" and not (0 <= val <= 100):
+            raise ValueError("audio_output_volume must be between 0 and 100")
         if key == "max_memory_gb" and val <= 0:
             raise ValueError("max_memory_gb must be positive")
         if key == "wake_words" and not val:
