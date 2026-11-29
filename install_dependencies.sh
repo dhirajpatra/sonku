@@ -1,87 +1,85 @@
-#!/bin/bash
-set -e
+#!/usr/bin/env bash
+# Sonku one-shot installer for Raspberry Pi OS (Bookworm, 64-bit).
+# Installs everything and gets the robot ready: system packages, Python venv,
+# face models, .env, Ollama + local models, and the systemd service.
+# Safe to re-run: every step skips work that is already done.
+# Usage: ./install_dependencies.sh   (as your normal user, not sudo)
+set -euo pipefail
+APP_DIR="$(cd "$(dirname "$0")" && pwd)"
+VENV="${VENV:-$HOME/robot_env}"
+ME="$(id -un)"
+cd "$APP_DIR"
 
-echo "[1/4] Installing System Packages..."
-# sudo apt update && sudo apt install -y portaudio19-dev espeak-ng libcap-dev libatlas-base-dev
-sudo apt update && sudo apt install -y portaudio19-dev espeak-ng libcap-dev libopenblas-dev pipewire-pulse libspa-0.2-bluetooth pipewire-audio-client-libraries pipewire-alsa bluetooth bluez blueman libasound2-plugins
-
-# 1. Install the Python venv module (if not already installed)
-sudo apt update
-sudo apt install -y python3-venv python3-full
-
-# 2. Create the virtual environment with access to system packages (recommended for OpenCV/ALSA bindings on Pi)
-python3 -m venv --system-site-packages /home/dhirajpatra/robot_env
-
-# 3. Activate the virtual environment
-source ~/robot_env/bin/activate
-
-echo "[2/4] Installing Python Requirements..."
-pip install -r requirements.txt
-python3 -m spacy download en_core_web_sm
-
-echo "[3/4] Downloading Mithi-v1-flash TTS Model..."
-if [ ! -d "/home/dhirajpatra/mithi-v1-flash" ]; then
-    huggingface-cli download Oomni/mithi-v1-flash --local-dir /home/dhirajpatra/mithi-v1-flash
+if [ "$(id -u)" = 0 ]; then
+  echo "Run as your normal user (not sudo); the script uses sudo itself when needed."
+  exit 1
 fi
 
-echo "[3/4] Pulling Ollama Models..."
-if ! command -v ollama &> /dev/null; then
-    echo "Ollama CLI not found. Please install Ollama CLI first."
-    exit 1
+echo "[1/7] System packages"
+sudo apt-get update
+sudo apt-get install -y \
+  curl python3-venv python3-pip python3-full python3-picamera2 \
+  libportaudio2 portaudio19-dev alsa-utils sox libsox-fmt-mp3 libcamera-apps \
+  libcap-dev libopenblas-dev \
+  pipewire-pulse libspa-0.2-bluetooth pipewire-audio-client-libraries pipewire-alsa \
+  bluetooth bluez libasound2-plugins
+
+echo "[2/7] Python environment at $VENV"
+# --system-site-packages lets the venv see apt's picamera2 / libcamera bindings
+[ -d "$VENV" ] || python3 -m venv --system-site-packages "$VENV"
+"$VENV/bin/pip" install --upgrade pip
+"$VENV/bin/pip" install -r requirements.txt
+
+echo "[3/7] Face models"
+"$VENV/bin/python" scripts/download_models.py || echo "!! download the face models manually (see README)"
+
+echo "[4/7] Configuration"
+if [ ! -f .env ]; then
+  cp .env.example .env
+  chmod 600 .env
+  echo "Created .env - set ADMIN_PASSWORD and MODEL_API_KEY in it (nano .env)."
 fi
 
-ollama list                          # see which tags are installed
-ollama pull qwen3.5:2b-q4_K_M        # or set OLLAMA_MODEL in .env to a tag from the list
-ollama pull qwen3.5:0.8b             # decision model; set DECISION_MODEL to whatever "tev1:0.8b" really is
+echo "[5/7] Ollama (local LLM fallback)"
+if ! command -v ollama >/dev/null; then
+  echo "Installing Ollama..."
+  curl -fsSL https://ollama.com/install.sh | sh
+fi
+sudo systemctl enable --now ollama 2>/dev/null || echo "!! could not start ollama via systemd; start it, then re-run this script"
+for i in $(seq 1 6); do
+  if curl -fsS -m 2 http://localhost:11434/api/tags >/dev/null 2>&1; then break; fi
+  if [ "$i" = 6 ]; then echo "!! ollama API still not up; check: systemctl status ollama"; else sleep 5; fi
+done
+OLLAMA_MODEL="$(grep -E '^OLLAMA_MODEL=' .env | cut -d= -f2-)"
+DECISION_MODEL="$(grep -E '^DECISION_MODEL=' .env | cut -d= -f2-)"
+if [ -n "$OLLAMA_MODEL" ]; then ollama pull "$OLLAMA_MODEL" || echo "!! ollama pull $OLLAMA_MODEL failed"; fi
+if [ -n "$DECISION_MODEL" ]; then ollama pull "$DECISION_MODEL" || echo "!! ollama pull $DECISION_MODEL failed"; fi
 
-# 4. Set ALSA/PortAudio environment flags and run in foreground
-export JACK_NO_START_SERVER=1
-export PA_ALSA_PLUGHOST=1
-export PA_ALSA_INITIAL_BUFFER_SIZE=4096
-
-wpctl set-volume @DEFAULT_SINK@ 1.0
-pactl set-sink-volume @DEFAULT_SINK@ 100%
-pactl set-source-volume @DEFAULT_SOURCE@ 100%
-
-# 1. Install your edited unit (use your edited file's path)
-sudo cp systemd/sonku.service /etc/systemd/system/sonku.service
-
-# 2. Retire the old service so it doesn't hold the mic and camera
-sudo systemctl disable --now tabletop-robot.service
-
-# 3. Reload systemd, enable on boot, start
-sudo loginctl enable-linger dhirajpatra
-bluetoothctl trust 30:63:71:04:38:BB # for BT mic speaker
-pactl list sinks short
-pactl list sources short
-sudo systemctl daemon-reload && sudo systemctl restart sonku.service
-sudo systemctl enable --now sonku.service
-
-systemctl is-enabled sonku.service && loginctl show-user dhirajpatra -p Linger
-
-
-# 4. Check it
-systemctl status sonku.service --no-pager
-journalctl -u sonku.service -n 40 --no-pager
-
-# 5. Test Mithi-v1-flash TTS model
-~/robot_env/bin/pip install torch
-cat /home/dhirajpatra/mithi-v1-flash/requirements.txt   # install anything else the model repo lists
-~/robot_env/bin/python test_mithi.py                    # your existing script; confirms Mithi speaks on its own
-
-# 1. Kill the old program by hand (systemctl can't stop a broken unit)
-pgrep -af robot_main            # should show PID 1797
-sudo kill 1797
-sleep 2; pgrep -af robot_main || echo "old program is gone"
-
-# 3. Check the file has no placeholders left
-grep -n "@" /etc/systemd/system/sonku.service || echo "no placeholders left"
-systemd-analyze verify /etc/systemd/system/sonku.service
-
-# 4. Load and start it
+echo "[6/7] systemd service"
+sed -e "s#@USER@#$ME#g" -e "s#@APP_DIR@#$APP_DIR#g" -e "s#@VENV@#$VENV#g" -e "s#@UID@#$(id -u)#g" \
+  "$APP_DIR/systemd/sonku.service" | sudo tee /etc/systemd/system/sonku.service >/dev/null
+if systemctl list-unit-files | grep -q '^tabletop-robot.service'; then
+  echo "Disabling old tabletop-robot.service"
+  sudo systemctl disable --now tabletop-robot.service || true
+fi
+if pgrep -f robot_main.py >/dev/null; then
+  echo "Stopping leftover old program (robot_main.py)"
+  pkill -f robot_main.py || true
+fi
+sudo loginctl enable-linger "$ME" || true  # service must reach your PipeWire session for Bluetooth audio
+command -v pactl >/dev/null && pactl set-sink-volume @DEFAULT_SINK@ 100% 2>/dev/null || true
+command -v pactl >/dev/null && pactl set-source-volume @DEFAULT_SOURCE@ 100% 2>/dev/null || true
+# If you use a Bluetooth headset, pair + trust it once so it reconnects at boot:
+#   bluetoothctl trust <MAC>
 sudo systemctl daemon-reload
-sudo systemctl enable --now sonku.service
-systemctl status sonku.service --no-pager
-journalctl -u sonku.service -n 30 --no-pager
+sudo systemctl enable sonku.service
+sudo systemctl restart sonku.service
 
-echo "[4/4] Setup Completed Successfully!"
+echo "[7/7] Checks"
+"$VENV/bin/python" scripts/check_install.py || true
+echo
+echo "Done. Next steps:"
+echo "  1. nano .env   (ADMIN_PASSWORD, MODEL_API_KEY, AUDIO_* , FAMILY_PIN)"
+echo "  2. $VENV/bin/python scripts/diagnose.py all"
+echo "  3. Admin panel: http://$(hostname -I | awk '{print $1}'):$(grep -E '^WEB_PORT=' .env | cut -d= -f2-)"
+echo "  4. Follow the log: ./logs.sh"

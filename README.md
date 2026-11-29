@@ -23,17 +23,16 @@ mic ─► VAD ─► speech-to-text ─► orchestrator ◄──────�
 | `app/llm/` | Meta client, Ollama client, router with fallback, decision helper |
 | `app/memory/store.py` | SQLite storage |
 | `app/web/` | admin API (`server.py`) and page (`static/index.html`) |
-| `scripts/` | `install.sh`, `install_service.sh`, `download_models.py`, `diagnose.py` |
+| `scripts/` | `download_models.py`, `diagnose.py`, `check_install.py`, `install_mithi.sh` (optional local TTS) |
 | `systemd/sonku.service` | service template |
 | `tests/` | `pytest` suite (no hardware needed) |
 
 ## Install (on the Pi)
 ```bash
 cd ~/sonku                       # copy this folder to the Pi first
-./scripts/install.sh             # apt packages, venv (~/robot_env), pip, face models, .env, ollama pull
+./install_dependencies.sh        # apt packages, venv (~/robot_env), pip, face models, .env, Ollama + models, sonku.service
 nano .env                        # set ADMIN_PASSWORD and MODEL_API_KEY at minimum
 ~/robot_env/bin/python scripts/diagnose.py all    # check camera, faces, speaker, LLMs one by one
-./scripts/install_service.sh     # installs sonku.service, retires the old tabletop-robot.service
 ```
 `diagnose.py devices` lists audio devices; put part of the mic name in `AUDIO_INPUT_MATCH` and the
 speaker (e.g. `plughw:2,0` for the Jabra) in `AUDIO_OUTPUT_DEVICE`.
@@ -43,7 +42,7 @@ speaker (e.g. `plughw:2,0` for the Jabra) in `AUDIO_OUTPUT_DEVICE`.
 ./start.sh          # restart service and follow the log (Ctrl+C leaves it running)
 ./stop.sh           # stop
 ./logs.sh           # follow the log
-sudo systemctl enable sonku    # start on boot (install_service.sh already does this)
+sudo systemctl enable sonku    # start on boot (install_dependencies.sh already does this)
 ~/robot_env/bin/python -m app  # run in the foreground for debugging (stop the service first)
 ```
 Admin panel: `http://<pi-ip>:8000` (user `ADMIN_USER`, password `ADMIN_PASSWORD`). It is HTTP on your LAN, so do not expose the port to the internet.
