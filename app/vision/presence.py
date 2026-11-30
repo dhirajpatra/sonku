@@ -385,6 +385,10 @@ class PresenceWatcher(threading.Thread):
                 cv2.rectangle(img, (x, y), (x + w, y + h), (80, 160, 20), 2)
                 if label:
                     cv2.putText(img, label, (x, max(15, y - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (80, 160, 20), 2)
+            if max(img.shape[:2]) > 960:  # high-res frames are shrunk for the panel only
+                scale = 960 / max(img.shape[:2])
+                img = cv2.resize(img, (int(img.shape[1] * scale), int(img.shape[0] * scale)),
+                                 interpolation=cv2.INTER_AREA)
             ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 60])
             if ok:
                 self.last_jpeg = buf.tobytes()

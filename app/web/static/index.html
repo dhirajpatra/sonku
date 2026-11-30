@@ -205,10 +205,13 @@ async function refresh() {
 
 async function loadPeople() {
   const rows = await api("/people"), t = $("people-table");
-  t.replaceChildren(el("tr", {}, ...["Name", "Language", "Faces", "Face updated", "Last seen", "Turns", ""].map((h) => el("th", {}, h))));
-  if (!rows.length) t.append(el("tr", {}, el("td", { colspan: 7, class: "muted" }, "Nobody yet. Add someone above, or let Sonku ask a new visitor.")));
+  t.replaceChildren(el("tr", {}, ...["Name", "Language", "Age", "Faces", "Face updated", "Last seen", "Turns", ""].map((h) => el("th", {}, h))));
+  if (!rows.length) t.append(el("tr", {}, el("td", { colspan: 8, class: "muted" }, "Nobody yet. Add someone above, or let Sonku ask a new visitor.")));
   for (const p of rows) {
-    t.append(el("tr", {}, el("td", {}, p.name), el("td", {}, p.language), el("td", {}, p.face_count), el("td", {}, fmtTime(p.face_updated)), el("td", {}, fmtTime(p.last_seen)), el("td", {}, p.interaction_count),
+    const age = el("select", { title: "Age group (sets Sonku's tone: parent, friend, or guardian)" },
+      ...["unknown", "child", "adult", "senior"].map((g) => el("option", g === (p.age_group || "unknown") ? { value: g, selected: "selected" } : { value: g }, g)));
+    age.onchange = async () => { await act(() => api("/people/" + p.id, "PATCH", { age_group: age.value }), "Age group saved"); };
+    t.append(el("tr", {}, el("td", {}, p.name), el("td", {}, p.language), el("td", {}, age), el("td", {}, p.face_count), el("td", {}, fmtTime(p.face_updated)), el("td", {}, fmtTime(p.last_seen)), el("td", {}, p.interaction_count),
       el("td", { class: "row" },
         el("button", { class: "btn quiet", onclick: async () => { await act(async () => { toast("Follow Sonku's spoken instructions…"); const r = await api("/people/" + p.id + "/add_faces", "POST"); loadPeople(); toast("Saved, " + p.name + " now has " + r.faces + " templates"); }); } }, "Add angles"),
         el("button", { class: "btn quiet", onclick: async () => { const n = prompt("New name", p.name); if (n) { await act(() => api("/people/" + p.id, "PATCH", { name: n }), "Renamed"); loadPeople(); } } }, "Rename"),

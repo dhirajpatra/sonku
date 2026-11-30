@@ -36,6 +36,7 @@ class CachedPerson:
     pid: int
     name: str
     language: str
+    age_group: str
     summary: str
     embeddings: np.ndarray  # (templates, dim), rows L2-normalised
     history: list | None  # [(role, text)]; None = refresh from the database on next use
@@ -76,7 +77,8 @@ class PersonCache:
         else:
             m = np.zeros((0, 128), dtype=np.float32)
         now = time.time()
-        return CachedPerson(pid, person["name"], person["language"], compact(person["summary"]), m, self._history(pid), now, now)
+        return CachedPerson(pid, person["name"], person["language"], person.get("age_group", "unknown") or "unknown",
+                            compact(person["summary"]), m, self._history(pid), now, now)
 
     def get(self, pid: int | None) -> CachedPerson | None:
         if pid is None:

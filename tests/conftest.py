@@ -14,6 +14,7 @@ def rt(tmp_path, monkeypatch):
     monkeypatch.setenv("DECISION_USE_LLM", "false")
     monkeypatch.setenv("REDIS_ENABLED", "false")  # hermetic tests: in-process cache, no server needed
     monkeypatch.setenv("SEARCH_ENABLED", "false")  # search tests opt back in per-test (with mocked HTTP)
+    monkeypatch.setenv("AGE_ESTIMATE", "false")  # age tests opt back in per-test (estimation is a background LLM call)
     from app.config import Settings
     from app.runtime import Runtime
 

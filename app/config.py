@@ -81,6 +81,7 @@ EDITABLE: dict[str, tuple[str, str, list[str] | None]] = {
     "audio_priority": ("str", "Audio device priority (bluetooth, usb, other)", None),
     "audio_output_volume": ("int", "Speaker volume for Sonku's voice (0-100)", None),
     "search_enabled": ("bool", "Search the internet (Tavily) for fresh/factual questions", None),
+    "max_reply_sentences": ("int", "Maximum sentences per spoken reply", None),
 }
 
 
@@ -141,6 +142,8 @@ class Settings:
     camera_width: int
     camera_height: int
     camera_rotate_180: bool
+    camera_high_res: bool
+    camera_max_side: int
     vision_max_side: int
     presence_interval_sec: float
     presence_identify_sec: float
@@ -175,6 +178,9 @@ class Settings:
     thinking_cue: bool
     thinking_cue_after_sec: float
     adaptive_effort: bool
+    startup_announce: bool
+    max_reply_sentences: int
+    age_estimate: bool
     # memory
     data_dir: Path
     db_path: Path
@@ -259,6 +265,8 @@ class Settings:
             camera_width=_i("CAMERA_WIDTH", 640),
             camera_height=_i("CAMERA_HEIGHT", 480),
             camera_rotate_180=_b("CAMERA_ROTATE_180", True),
+            camera_high_res=_b("CAMERA_HIGH_RES", True),
+            camera_max_side=_i("CAMERA_MAX_SIDE", 1920),
             vision_max_side=_i("VISION_MAX_SIDE", 1024),
             presence_interval_sec=_f("PRESENCE_INTERVAL_SEC", 0.7),
             presence_identify_sec=_f("PRESENCE_IDENTIFY_SEC", 10.0),
@@ -292,6 +300,9 @@ class Settings:
             thinking_cue=_b("THINKING_CUE", True),
             thinking_cue_after_sec=_f("THINKING_CUE_AFTER_SEC", 2.5),
             adaptive_effort=_b("META_ADAPTIVE_EFFORT", True),
+            startup_announce=_b("STARTUP_ANNOUNCE", True),
+            max_reply_sentences=_i("MAX_REPLY_SENTENCES", 3),
+            age_estimate=_b("AGE_ESTIMATE", True),
             data_dir=data_dir,
             db_path=_p("DB_PATH", str(data_dir / "sonku.db")),
             max_memory_gb=_f("MAX_MEMORY_GB", 5.0),

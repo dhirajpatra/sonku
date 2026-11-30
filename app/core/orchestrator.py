@@ -69,6 +69,7 @@ class Orchestrator(threading.Thread):
         self._last_stranger_prompt = 0.0
         self._want_opener: dict | None = None
         self._opener: dict | None = None
+        self._age_pending: set[int] = set()  # people whose age group is being estimated right now
 
     # ------------------------------------------------------------------ thread
     def stop(self) -> None:
@@ -300,6 +301,8 @@ class Orchestrator(threading.Thread):
                     text = phrase("greet_many", gl, names=join_names([x["name"] for x in to_greet], gl))
                 self._say(text, lang)
                 self._want_opener = {"ts": time.time()}
+            for x in people:
+                self._maybe_estimate_age(x["id"])
             log.info("people in view: %s (greeted=%s)", [x["name"] for x in people], [x["name"] for x in to_greet])
 
     def _maybe_meet_stranger(self, p) -> None:
@@ -383,7 +386,9 @@ class Orchestrator(threading.Thread):
             image = self.rt.camera.jpeg_b64() if self.rt.camera else None
             entry = self.rt.cache.get(sess.person_id)
             system = (prompts.system_prompt(sess.lang, sess.name, entry.summary if entry else "",
-                                            has_image=bool(image), scene=scene) + "\n" + prompts.OPENER_RULES)
+                                            has_image=bool(image), scene=scene,
+                                            age_group=entry.age_group if entry else "unknown")
+                      + "\n" + prompts.OPENER_RULES)
             text = " ".join(self.rt.router.reply_stream(system, list(sess.history)[-4:], "(Start the conversation now.)",
                                                         image, effort="minimal"))
         except LLMUnavailable:
@@ -563,12 +568,14 @@ class Orchestrator(threading.Thread):
             person = store.get_person(known)
             if sess.person_id is None:
                 sess.person_id, sess.name = known, person["name"]
+            self._maybe_estimate_age(known)
             self._say(phrase("already_known", phrase_lang("already_known", lang), name=person["name"]), lang)
             return
         pid = store.add_person(name, lang)
         for e in embs:
             store.add_face(pid, e)
         store.mark_greeted(pid)
+        self._maybe_estimate_age(pid)
         self._announced[pid] = time.time()  # the watcher will confirm them soon: no second greeting
         if sess.person_id is None:  # a newcomer talking to Sonku; a known person's conversation stays theirs
             sess.person_id, sess.name = pid, name
@@ -739,6 +746,54 @@ class Orchestrator(threading.Thread):
             log.debug("semantic lookup failed: %s", exc)
             return None
 
+    def _cap_sentences(self, sentences):
+        """At most MAX_REPLY_SENTENCES sentences per reply (0 = no cap)."""
+        cap = int(self.s.max_reply_sentences)
+        if cap <= 0:
+            yield from sentences
+            return
+        for i, sent in enumerate(sentences):
+            if i >= cap:
+                break
+            yield sent
+
+    # -- age-aware tone: parent for the young, friend for adults, guardian for elders --
+    def estimate_age_group(self, image_b64: str | None) -> str:
+        """One-word age verdict for a photo. Never raises: failures stay 'unknown' and retry later."""
+        if not image_b64:
+            return "unknown"
+        try:
+            text = " ".join(self.rt.router.reply_stream(
+                prompts.AGE_SYSTEM, [], prompts.AGE_ASK, image_b64, effort="minimal"))
+        except Exception as exc:
+            log.debug("age estimation failed: %s", exc)
+            return "unknown"
+        return prompts.parse_age_group(text)
+
+    def _maybe_estimate_age(self, pid: int | None) -> None:
+        """Learn a known person's age group once, in the background (their tone depends on it)."""
+        if not self.s.age_estimate or pid is None or pid in self._age_pending or not self.rt.camera:
+            return
+        person = self.rt.store.get_person(pid)
+        if not person or person.get("age_group", "unknown") != "unknown":
+            return
+        self._age_pending.add(pid)
+        threading.Thread(target=self._age_worker, args=(pid,), daemon=True, name="age-estimate").start()
+
+    def _age_worker(self, pid: int) -> None:
+        try:
+            person = self.rt.store.get_person(pid)
+            if person is not None and person.get("age_group", "unknown") == "unknown":
+                image = self.rt.camera.jpeg_b64() if self.rt.camera else None
+                group = self.estimate_age_group(image)
+                if group != "unknown":
+                    self.rt.store.set_age_group(pid, group)
+                    log.info("age group for %s: %s", person["name"], group)
+        except Exception:
+            log.debug("age estimation failed", exc_info=True)
+        finally:
+            self._age_pending.discard(pid)
+
     def _chat(self, sess: Session, text: str, lang: str, stt_ms: int = 0, speak: bool = True, persist: bool = True) -> str:
         t0 = time.time()
         self.state = "thinking"
@@ -752,7 +807,8 @@ class Orchestrator(threading.Thread):
         entry = self.rt.cache.get(sess.person_id)  # compact notes, no database read when the person is hot
         w = self.rt.watcher
         scene = self._scene_text(w.snapshot()) if w else ""
-        system = prompts.system_prompt(lang, sess.name, entry.summary if entry else "", has_image=bool(image), scene=scene)
+        system = prompts.system_prompt(lang, sess.name, entry.summary if entry else "", has_image=bool(image), scene=scene,
+                                       age_group=entry.age_group if entry else "unknown")
         search_used, search_cached = False, False
         if cached is None and self.rt.decision.needs_search(text):
             search_used = True
@@ -787,9 +843,9 @@ class Orchestrator(threading.Thread):
         try:
             if speak and self._speech_ready():
                 self.state = "speaking"
-                reply = self.rt.tts.speak_stream(sentences(), lang, cue=True)
+                reply = self.rt.tts.speak_stream(self._cap_sentences(sentences()), lang, cue=True)
             else:
-                reply = " ".join(sentences())
+                reply = " ".join(self._cap_sentences(sentences()))
         except LLMUnavailable:
             llm_failed = True
             reply = phrase("llm_down", phrase_lang("llm_down", lang))

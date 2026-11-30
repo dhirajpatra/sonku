@@ -107,6 +107,13 @@ PHRASES: dict[str, dict[str, str]] = {
         "en": "Let me search the internet for that. One moment.",
         "hi": "मैं इंटरनेट पर इसके बारे में खोज रहा हूँ। एक पल।",
     },
+    "startup_notice": {
+        "en": ("Hello everyone, I am Sonku. I may take a few seconds to understand your question, "
+               "search for the right answer, and remember you and our earlier conversations. "
+               "Thank you for your patience."),
+        "hi": ("नमस्ते, मैं सोनकू हूँ। आपके सवाल को समझने, सही जवाब खोजने और आपको व हमारी पिछली "
+               "बातचीत को याद रखने में मुझे कुछ सेकंड लग सकते हैं। आपके धैर्य के लिए धन्यवाद।"),
+    },
 }
 
 SETUP_POSES = ("setup_pose_straight", "setup_pose_left", "setup_pose_right")

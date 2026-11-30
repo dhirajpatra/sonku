@@ -16,12 +16,15 @@ import numpy as np
 
 from app.config import Settings
 
+AGE_GROUPS = ("unknown", "child", "adult", "senior")
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS people(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   language TEXT NOT NULL DEFAULT 'en',
   summary TEXT NOT NULL DEFAULT '',
+  age_group TEXT NOT NULL DEFAULT 'unknown',
   created_at REAL NOT NULL,
   last_seen REAL,
   last_greeted REAL
@@ -71,6 +74,7 @@ class MemoryStore:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA foreign_keys=ON")
         self._db.executescript(SCHEMA)
+        self._migrate()
         self._db.commit()
         self.gallery_version = 0  # bumped whenever face templates change
         self._listeners: list = []
@@ -85,6 +89,12 @@ class MemoryStore:
                 fn(event, pid)
             except Exception:  # a broken listener must never break a database write
                 pass
+
+    def _migrate(self) -> None:
+        """Idempotent upgrades for databases created by older versions."""
+        cols = {r[1] for r in self._db.execute("PRAGMA table_info(people)").fetchall()}
+        if "age_group" not in cols:
+            self._db.execute("ALTER TABLE people ADD COLUMN age_group TEXT NOT NULL DEFAULT 'unknown'")
 
     # -- helpers ----------------------------------------------------------------
     def _run(self, sql: str, args: Iterable = ()) -> sqlite3.Cursor:
@@ -139,6 +149,13 @@ class MemoryStore:
 
     def set_summary(self, pid: int, summary: str) -> None:
         self._run("UPDATE people SET summary=? WHERE id=?", (summary, pid))
+        self._emit("person", pid)
+
+    def set_age_group(self, pid: int, group: str) -> None:
+        group = (group or "").strip().lower()
+        if group not in AGE_GROUPS:
+            raise ValueError(f"age_group must be one of {list(AGE_GROUPS)}")
+        self._run("UPDATE people SET age_group=? WHERE id=?", (group, pid))
         self._emit("person", pid)
 
     def touch_seen(self, pid: int) -> None:

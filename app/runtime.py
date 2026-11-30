@@ -3,6 +3,7 @@ so the admin panel stays reachable to diagnose them."""
 from __future__ import annotations
 
 import logging
+import threading
 import time
 
 from app import __version__
@@ -13,6 +14,7 @@ from app.audio.tts import TTS
 from app.config import Settings
 from app.core.maintenance import Maintenance
 from app.core.orchestrator import Orchestrator
+from app.core.phrases import phrase
 from app.llm.decision import Decision
 from app.llm.router import LLMRouter
 from app.logging_setup import RING
@@ -108,6 +110,20 @@ class Runtime:
         self.router.warm_async()
         self.orch.start()
         self.maint.start()
+        threading.Thread(target=self._announce_startup, daemon=True, name="startup-announce").start()
+
+    def _announce_startup(self) -> None:
+        """One hello to everyone in the room: Sonku may need a few seconds per question."""
+        if not self.s.startup_announce or self.s.headless:
+            return
+        if self.tts is None or not self.tts.ready:
+            log.info("startup announcement skipped (no speaker)")
+            return
+        try:
+            self.orch.say(phrase("startup_notice", "en"), "en")
+            log.info("startup announcement spoken")
+        except Exception:
+            log.exception("startup announcement failed")
 
     def stop(self) -> None:
         log.info("shutting down")

@@ -26,6 +26,11 @@ class NameBody(BaseModel):
     name: str = Field(min_length=1, max_length=60)
 
 
+class PersonPatchBody(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    age_group: str | None = None
+
+
 class GuidedBody(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     lang: str = "en"
@@ -160,9 +165,18 @@ def create_app(rt: Runtime) -> FastAPI:
         return {"id": pid, "faces": total}
 
     @api.patch("/people/{pid}")
-    def rename(pid: int, body: NameBody) -> dict:
-        if not rt.store.rename_person(pid, body.name):
+    def update_person(pid: int, body: PersonPatchBody) -> dict:
+        if body.name is None and body.age_group is None:
+            raise HTTPException(422, "Nothing to update")
+        if rt.store.get_person(pid) is None:
             raise HTTPException(404, "No such person")
+        if body.name is not None:
+            rt.store.rename_person(pid, body.name)
+        if body.age_group is not None:
+            try:
+                rt.store.set_age_group(pid, body.age_group)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc))
         return {"ok": True}
 
     @api.delete("/people/{pid}")
