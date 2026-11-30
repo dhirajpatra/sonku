@@ -22,7 +22,9 @@ sudo apt-get install -y \
   libportaudio2 portaudio19-dev alsa-utils sox libsox-fmt-mp3 libcamera-apps \
   libcap-dev libopenblas-dev \
   pipewire-pulse libspa-0.2-bluetooth pipewire-audio-client-libraries pipewire-alsa \
-  bluetooth bluez libasound2-plugins
+  bluetooth bluez libasound2-plugins \
+  redis-server
+sudo systemctl enable --now redis-server 2>/dev/null || echo "!! could not start redis-server (search caching still works in memory)"
 
 echo "[2/7] Python environment at $VENV"
 # --system-site-packages lets the venv see apt's picamera2 / libcamera bindings

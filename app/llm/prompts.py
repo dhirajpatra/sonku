@@ -30,6 +30,15 @@ def system_prompt(lang: str, person_name: str | None, summary: str = "", has_ima
     return "\n".join(lines)
 
 
+def search_context(context_text: str) -> str:
+    """Web evidence appended to the system prompt. Empty when the search found nothing."""
+    if not (context_text or "").strip():
+        return ""
+    return ("Use these fresh web-search results to answer. Speak the facts naturally in short spoken "
+            "sentences; never read out URLs and never say 'according to search results'.\n"
+            f"Web results:\n{context_text.strip()}")
+
+
 _TIME_Q = re.compile(r"\b(time|date|day|today|tonight|tomorrow|yesterday|morning|evening|clock|year|month|week|o'clock)\b", re.I)
 
 

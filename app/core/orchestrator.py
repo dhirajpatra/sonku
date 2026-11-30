@@ -22,7 +22,9 @@ from app.core import intents
 from app.core.phrases import join_names, phrase, phrase_lang, setup_pose_prompts
 from app.llm import prompts
 from app.llm.router import LLMUnavailable
+from app.search.tavily_client import TavilyError
 from app.utils.lang import detect_lang, normalize_lang
+from app.utils.text import split_sentences
 
 log = logging.getLogger("sonku.orchestrator")
 
@@ -726,27 +728,62 @@ class Orchestrator(threading.Thread):
         if self.session:  # the idle timer starts when the robot stops talking, not when the person did
             self.session.last_activity = time.time()
 
+    def _semantic_lookup(self, text: str):
+        """A cached reply for a paraphrased repeat, or None. Never raises: a broken cache must not break a turn."""
+        sem = getattr(self.rt, "semantic", None)
+        if sem is None:
+            return None
+        try:
+            return sem.get(text)
+        except Exception as exc:
+            log.debug("semantic lookup failed: %s", exc)
+            return None
+
     def _chat(self, sess: Session, text: str, lang: str, stt_ms: int = 0, speak: bool = True, persist: bool = True) -> str:
         t0 = time.time()
         self.state = "thinking"
         image = None
         t_dec = time.time()
-        if self.rt.camera and self.rt.decision.needs_vision(text):
+        if self.rt.camera and self.rt.decision.needs_vision(text) and not self.rt.decision.needs_search(text):
             image = self.rt.camera.jpeg_b64()
         decision_ms = int((time.time() - t_dec) * 1000)
+        # A paraphrased repeat skips the search and the LLM entirely (text turns only: a photo makes each question unique)
+        cached = self._semantic_lookup(text) if image is None else None
         entry = self.rt.cache.get(sess.person_id)  # compact notes, no database read when the person is hot
         w = self.rt.watcher
         scene = self._scene_text(w.snapshot()) if w else ""
         system = prompts.system_prompt(lang, sess.name, entry.summary if entry else "", has_image=bool(image), scene=scene)
+        search_used, search_cached = False, False
+        if cached is None and self.rt.decision.needs_search(text):
+            search_used = True
+            if speak:  # the person hears this BEFORE the search starts, so the pause feels explained
+                self._say(phrase("searching_web", phrase_lang("searching_web", lang)), lang)
+            else:
+                log.info("web search for %r (text mode: no spoken cue)", text)
+            try:
+                res = self.rt.internet.search(text)
+                search_cached = res.from_cache
+                extra = prompts.search_context(res.context())
+                if extra:
+                    system += "\n" + extra
+            except TavilyError as exc:
+                log.warning("web search failed (%s): answering from knowledge", exc)
+            except Exception:
+                log.exception("web search crashed: answering from knowledge")
         history = list(sess.history)
         effort = self.rt.decision.reasoning_effort(text, bool(image))
         marks: dict = {}
 
         def sentences():
+            if cached is not None:
+                marks["first"] = time.time()
+                yield from split_sentences(cached[0])
+                return
             for sent in self.rt.router.reply_stream(system, history, text, image, effort=effort):
                 marks.setdefault("first", time.time())
                 yield sent
 
+        llm_failed = False
         try:
             if speak and self._speech_ready():
                 self.state = "speaking"
@@ -754,6 +791,7 @@ class Orchestrator(threading.Thread):
             else:
                 reply = " ".join(sentences())
         except LLMUnavailable:
+            llm_failed = True
             reply = phrase("llm_down", phrase_lang("llm_down", lang))
             if speak:
                 self._say(reply, phrase_lang("llm_down", lang))
@@ -765,12 +803,21 @@ class Orchestrator(threading.Thread):
             "llm_first_sentence_ms": int((marks["first"] - t0) * 1000) if "first" in marks else None,
             "first_audio_ms": int((first_audio - t0) * 1000) if first_audio else None,
             "total_ms": total,
-            "backend": self.rt.router.last_backend,
+            "backend": "semantic_cache" if cached is not None else self.rt.router.last_backend,
             "vision": bool(image),
             "effort": effort or self.s.meta_reasoning_effort,
+            "search_used": search_used,
+            "search_cached": search_cached,
+            "semantic_hit": cached is not None,
+            "semantic_score": round(cached[1], 3) if cached is not None else None,
         }
         log.info("turn timing: %s", self.metrics)
         if reply and persist:
+            if cached is None and not llm_failed and image is None:
+                try:
+                    self.rt.semantic.put(text, reply, lang)
+                except Exception as exc:
+                    log.debug("semantic store failed: %s", exc)
             sess.history += [("user", text), ("assistant", reply)]
             limit = self.s.history_turns * 2
             if len(sess.history) > limit:  # drop the oldest half in one go: a sliding window would change the prefix every turn

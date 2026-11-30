@@ -18,6 +18,9 @@ from app.llm.router import LLMRouter
 from app.logging_setup import RING
 from app.memory.cache import PersonCache
 from app.memory.store import MemoryStore
+from app.search.cache import CacheBackend
+from app.search.semantic import SemanticCache
+from app.search.tavily_client import InternetSearch
 from app.vision.camera import Camera
 from app.vision.faces import FaceEngine
 from app.vision.presence import PresenceWatcher
@@ -32,6 +35,9 @@ class Runtime:
         self.health: dict[str, str] = {}
         self.store = MemoryStore(s)
         self.cache = PersonCache(self.store, s)
+        self.kv = CacheBackend(s)  # Redis when reachable, memory otherwise; 24h TTL entries
+        self.internet = InternetSearch(s, self.kv)
+        self.semantic = SemanticCache(s, self.kv)
         self.router = LLMRouter(s)
         self.decision = Decision(s, self.router.ollama)
         self.audio = AudioRouter(s)
@@ -98,6 +104,7 @@ class Runtime:
                 self.camera = camera
 
         self.cache.warm()
+        self.semantic.warm()  # rebuild the ANN graph from Redis entries that survived the restart
         self.router.warm_async()
         self.orch.start()
         self.maint.start()
@@ -129,6 +136,8 @@ class Runtime:
             "llm": self.router.status(),
             "memory": self.store.usage(),
             "cache": self.cache.stats(),
+            "search": self.internet.status(),
+            "semantic": self.semantic.stats(),
             "memory_alert": self.maint.alert,
             "log_errors": sum(1 for r in RING.buf if r["level"] in ("ERROR", "CRITICAL")),
         }

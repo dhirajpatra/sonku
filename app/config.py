@@ -80,6 +80,7 @@ EDITABLE: dict[str, tuple[str, str, list[str] | None]] = {
     "adaptive_effort": ("bool", "Lighter thinking for short casual questions", None),
     "audio_priority": ("str", "Audio device priority (bluetooth, usb, other)", None),
     "audio_output_volume": ("int", "Speaker volume for Sonku's voice (0-100)", None),
+    "search_enabled": ("bool", "Search the internet (Tavily) for fresh/factual questions", None),
 }
 
 
@@ -105,6 +106,20 @@ class Settings:
     ollama_num_predict: int
     ollama_vision: bool
     history_turns: int
+    # internet search (Tavily) + caches
+    search_enabled: bool
+    tavily_api_key: str
+    tavily_max_results: int
+    tavily_search_depth: str
+    tavily_timeout: float
+    tavily_extract_top: int
+    redis_url: str
+    redis_enabled: bool
+    search_cache_ttl_sec: int
+    semantic_enabled: bool
+    semantic_threshold: float
+    semantic_ttl_sec: int
+    semantic_max_entries: int
     # speech
     stt_backend: str
     google_stt_lang: str
@@ -189,6 +204,9 @@ class Settings:
             else:
                 base = "http://localhost:11434"
         data_dir = _p("DATA_DIR", "data")
+        depth = _s("TAVILY_SEARCH_DEPTH", "basic").lower()
+        if depth not in ("basic", "advanced"):
+            depth = "basic"
         return cls(
             llm_backend=_s("LLM_BACKEND", "meta_api").lower(),
             meta_api_key=_s("MODEL_API_KEY"),
@@ -209,6 +227,19 @@ class Settings:
             ollama_num_predict=_i("OLLAMA_NUM_PREDICT", 400),
             ollama_vision=_b("OLLAMA_VISION", True),
             history_turns=_i("HISTORY_TURNS", 6),
+            search_enabled=_b("SEARCH_ENABLED", True),
+            tavily_api_key=_s("TAVILY_API_KEY"),
+            tavily_max_results=_i("TAVILY_MAX_RESULTS", 5),
+            tavily_search_depth=depth,
+            tavily_timeout=_f("TAVILY_TIMEOUT", 15.0),
+            tavily_extract_top=_i("TAVILY_EXTRACT_TOP", 1),
+            redis_url=_s("REDIS_URL", "redis://localhost:6379/0"),
+            redis_enabled=_b("REDIS_ENABLED", True),
+            search_cache_ttl_sec=_i("SEARCH_CACHE_TTL_SEC", 86400),
+            semantic_enabled=_b("SEMANTIC_CACHE_ENABLED", True),
+            semantic_threshold=_f("SEMANTIC_CACHE_THRESHOLD", 0.88),
+            semantic_ttl_sec=_i("SEMANTIC_CACHE_TTL_SEC", 86400),
+            semantic_max_entries=_i("SEMANTIC_CACHE_MAX", 500),
             stt_backend=_s("STT_BACKEND", "google").lower(),
             google_stt_lang=_s("GOOGLE_STT_LANG", "en-IN"),
             whisper_cpp_bin=_s("WHISPER_CPP_BIN", "whisper-cli"),

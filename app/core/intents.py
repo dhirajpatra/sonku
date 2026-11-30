@@ -150,6 +150,34 @@ def vision_hint(text: str) -> bool:
     return bool(_VISION.search(text))
 
 
+_SEARCH_EXPLICIT = re.compile(
+    r"\b(search( the (web|internet))?|google( it)?|look ?up|find (it |that |this )?(online|on the (web|internet))|"
+    r"check (online|the (internet|web)|on the web)|browse( the (web|internet))?)\b", re.I)
+_SEARCH_FRESH = re.compile(
+    r"\b(weather|forecast|rain(ing|fall)?|news|headlines?|breaking( news)?|latest|"
+    r"score(s|board)?|match result|stock(s| price)?|share price|price of|cost of|exchange rate|"
+    r"petrol|diesel|gold rate|election result)\b", re.I)
+_SEARCH_ENTITY = re.compile(
+    r"\b(who (is|was|are)|tell me about|capital of|president of|prime minister|"
+    r"how old is|population of|when did)\b", re.I)
+_SEARCH_MATH = re.compile(
+    r"\b(plus|minus|times|divided by|multiply|calculate|solving|square root|percent of|"
+    r"two plus|three plus|what is \d)\b|\d\s*[+\-*/×÷]\s*\d", re.I)
+
+
+def search_hint(text: str) -> bool:
+    """True when the question needs fresh or factual web knowledge (Tavily search).
+
+    Math ("what is two plus two"), camera questions ("what is this") and clock questions
+    ("what day is today") are answered locally and never trigger a search.
+    """
+    if _SEARCH_EXPLICIT.search(text):  # "look up the score" is a search request, not a camera question
+        return True
+    if _SEARCH_MATH.search(text) or vision_hint(text):
+        return False
+    return bool(_SEARCH_FRESH.search(text) or _SEARCH_ENTITY.search(text))
+
+
 def extract_name(text: str) -> str | None:
     """Pull a first name from 'my name is Asha' / 'I'm Asha' / just 'Asha'. None if unclear."""
     for pat in _NAME_PATTERNS:

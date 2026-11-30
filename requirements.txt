@@ -11,3 +11,7 @@ opencv-python-headless>=4.8,<4.11
 sounddevice>=0.4.6
 SpeechRecognition>=3.10
 gTTS>=2.5
+redis>=5.0
+# Optional: ANN (HNSW) backend for the semantic response cache. Without it Sonku uses an
+# exact in-memory scan, which is fine for a few hundred cached replies.
+# faiss-cpu>=1.7

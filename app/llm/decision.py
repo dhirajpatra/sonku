@@ -34,6 +34,12 @@ class Decision:
             log.debug("decision model unavailable: %s", exc)
             return False
 
+    def needs_search(self, text: str) -> bool:
+        """Only web-search when the rules say fresh/factual knowledge is needed. Rules-only on
+        purpose: a search costs Tavily credits and seconds, so an LLM guess is never allowed
+        to trigger one."""
+        return bool(self.s.search_enabled and intents.search_hint(text))
+
     def reasoning_effort(self, text: str, has_image: bool) -> str | None:
         """Short casual turns ("how are you") get the lightest thinking so the answer starts sooner; anything that
         looks like a real question, or a photo, keeps the configured effort. None = use the configured effort."""

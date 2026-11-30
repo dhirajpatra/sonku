@@ -180,7 +180,9 @@ async function refresh() {
     $("gauge-text").textContent = `${fmtBytes(m.data_bytes)} of ${fmtBytes(m.limit_bytes)} used (${m.percent}%)`;
     const g = $("gauge"); g.style.width = Math.max(0.5, Math.min(100, m.percent)) + "%"; g.className = m.status === "full" ? "bad" : m.status === "warning" ? "warn" : "";
     fill("mem", [["People", m.people], ["Face templates", m.faces], ["Conversation turns", m.interactions], ["Database file", fmtBytes(m.db_bytes)],
-      ["Person cache", s.cache ? `${s.cache.size}/${s.cache.capacity} hot · ${s.cache.hits} hits · ${s.cache.misses} misses · ${s.cache.people.join(", ") || "none yet"}` : "–"]]);
+      ["Person cache", s.cache ? `${s.cache.size}/${s.cache.capacity} hot · ${s.cache.hits} hits · ${s.cache.misses} misses · ${s.cache.people.join(", ") || "none yet"}` : "–"],
+      ["Web search", s.search ? `${s.search.enabled ? "on" : "off"} · ${s.search.searches} searches · ${s.search.query_cache_hits} query hits · ${s.search.page_cache_hits} page hits · via ${s.search.kv.backend}` : "–"],
+      ["Semantic cache", s.semantic ? `${s.semantic.size}/${s.semantic.capacity} · ${s.semantic.backend} · ${s.semantic.hits} hits · ${s.semantic.misses} misses` : "–"]]);
     fill("health", Object.entries(s.health).map(([k, v]) => [k, v, v === "ok" || v === "headless" ? "ok" : "bad"]));
     const a = s.audio;
     fill("audio", [["Mode", a.mode === "pulse" ? "sound server (Bluetooth, USB, built-in)" : "direct ALSA"],
@@ -194,7 +196,8 @@ async function refresh() {
       ["Meta tokens (since start)", l.meta_usage ? `${l.meta_usage.calls} calls · in ${l.meta_usage.input} (cached ${l.meta_usage.cached}) · out ${l.meta_usage.output} (reasoning ${l.meta_usage.reasoning}) · empty ${l.meta_usage.empty}` : "–"],
       ["Ollama (" + l.ollama_model + ")", l.ollama_up ? "running" : "not reachable", l.ollama_up ? "ok" : "bad"], ["Last error", l.last_error || "none"]]);
     const t = r.last_turn || {}, ms = (v) => v == null ? "–" : v + " ms";
-    fill("timing", [["Speech to text", ms(t.stt_ms)], ["First sentence from LLM", ms(t.llm_first_sentence_ms)], ["First audio out", ms(t.first_audio_ms)], ["Whole turn", ms(t.total_ms)], ["Camera used", t.vision ? "yes" : "no"]]);
+    fill("timing", [["Speech to text", ms(t.stt_ms)], ["First sentence from LLM", ms(t.llm_first_sentence_ms)], ["First audio out", ms(t.first_audio_ms)], ["Whole turn", ms(t.total_ms)], ["Camera used", t.vision ? "yes" : "no"],
+      ["Web search", t.search_used ? (t.search_cached ? "yes (cached)" : "yes (live)") : "no"], ["Semantic hit", t.semantic_hit ? `yes (${t.semantic_score})` : "no"]]);
     $("btn-pause").textContent = r.paused ? "Resume listening" : "Pause listening";
     $("btn-pause").dataset.paused = r.paused;
   } catch (e) { $("pill").textContent = "offline"; }

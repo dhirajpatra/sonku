@@ -137,6 +137,14 @@ For people far from the camera use `CAMERA_WIDTH=1280`, `CAMERA_HEIGHT=720`: fac
 - **Person cache.** The last `PERSON_CACHE_SIZE` people (minimum 3) are kept in memory with their face templates, a compact
   summary and their last turns. Recognition tries them first, replies read their notes from memory, and the cache updates itself
   whenever the database changes. The dashboard shows who is hot and the hit/miss counts.
+- **Web search.** Fresh or factual questions (weather, news, scores, prices, "who is...") are answered with Tavily web search
+  (`TAVILY_API_KEY`). Sonku always says it is searching *before* the search starts. Each question and each result page is cached
+  in Redis for `SEARCH_CACHE_TTL_SEC` (24 h), so repeats and shared links cost nothing; without a Redis server an in-process
+  cache is used automatically. Toggle: `SEARCH_ENABLED`.
+- **Semantic cache.** A paraphrased repeat ("what's the weather today?" after "what is the weather today?") is answered from
+  cache without calling the search or the LLM at all. Lookups use ANN (an HNSW graph via faiss when installed) instead of
+  comparing against every cached question, so they stay fast as the cache grows; without faiss an exact scan is used.
+  Entries live `SEMANTIC_CACHE_TTL_SEC` (24 h) in Redis and the index rebuilds from them after a restart.
 
 ## Troubleshooting
 First run `~/robot_env/bin/python scripts/check_install.py`: it checks the code version, `.env`, libraries, face models, the service and Ollama, and prints PASS / WARN / FAIL per line.

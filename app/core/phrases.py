@@ -103,6 +103,10 @@ PHRASES: dict[str, dict[str, str]] = {
     },
     "replace_done": {"en": "Done. {name}'s saved face is now updated.", "hi": "हो गया। {name} का सहेजा हुआ चेहरा अब नया है।"},
     "replace_declined": {"en": "Okay, I'll leave everyone as they are.", "hi": "ठीक है, मैं सबको जैसा है वैसा ही रहने दूँगा।"},
+    "searching_web": {
+        "en": "Let me search the internet for that. One moment.",
+        "hi": "मैं इंटरनेट पर इसके बारे में खोज रहा हूँ। एक पल।",
+    },
 }
 
 SETUP_POSES = ("setup_pose_straight", "setup_pose_left", "setup_pose_right")

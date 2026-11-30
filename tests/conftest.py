@@ -12,6 +12,8 @@ def rt(tmp_path, monkeypatch):
     monkeypatch.setenv("SONKU_HEADLESS", "true")
     monkeypatch.setenv("ADMIN_PASSWORD", "secret")
     monkeypatch.setenv("DECISION_USE_LLM", "false")
+    monkeypatch.setenv("REDIS_ENABLED", "false")  # hermetic tests: in-process cache, no server needed
+    monkeypatch.setenv("SEARCH_ENABLED", "false")  # search tests opt back in per-test (with mocked HTTP)
     from app.config import Settings
     from app.runtime import Runtime
 
