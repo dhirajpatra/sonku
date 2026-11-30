@@ -26,6 +26,11 @@ sudo apt-get install -y \
   bluetooth bluez libasound2-plugins \
   redis-server
 sudo systemctl enable --now redis-server 2>/dev/null || echo "!! could not start redis-server (search caching still works in memory)"
+sudo systemctl enable --now bluetooth 2>/dev/null || echo "!! could not start bluetooth (needed for a Bluetooth mic/speaker)"
+# PipeWire user session: Bluetooth mics/speakers only appear once these run
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+systemctl --user enable --now pipewire pipewire-pulse wireplumber 2>/dev/null \
+  || echo "!! could not enable PipeWire user units; run ./scripts/bluetooth_audio.sh after install"
 
 echo "[2/7] Python environment at $VENV"
 # --system-site-packages lets the venv see apt's picamera2 / libcamera bindings
@@ -70,10 +75,11 @@ if pgrep -f robot_main.py >/dev/null; then
   pkill -f robot_main.py || true
 fi
 sudo loginctl enable-linger "$ME" || true  # service must reach your PipeWire session for Bluetooth audio
+systemctl --user restart wireplumber pipewire pipewire-pulse 2>/dev/null || true  # pick up fresh Bluetooth/MediaSession state
 command -v pactl >/dev/null && pactl set-sink-volume @DEFAULT_SINK@ 100% 2>/dev/null || true
 command -v pactl >/dev/null && pactl set-source-volume @DEFAULT_SOURCE@ 100% 2>/dev/null || true
 # If you use a Bluetooth headset, pair + trust it once so it reconnects at boot:
-#   bluetoothctl trust <MAC>
+#   ./scripts/bluetooth_audio.sh <MAC>   (or: bluetoothctl -> power on, scan on, pair <MAC>, trust <MAC>, connect <MAC>)
 sudo systemctl daemon-reload
 sudo systemctl enable sonku.service
 sudo systemctl restart sonku.service

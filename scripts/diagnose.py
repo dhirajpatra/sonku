@@ -21,7 +21,9 @@ def audio():
     print("speakers:   ", st["speakers"] or "none")
     print(f"chosen -> microphone={st['microphone']}  speaker={st['speaker']}")
     if st["mode"] == "alsa":
-        print("No sound server found: using AUDIO_INPUT_MATCH / AUDIO_OUTPUT_DEVICE. For Bluetooth install pipewire-pulse (see README).")
+        print("No sound server found: using AUDIO_INPUT_MATCH / AUDIO_OUTPUT_DEVICE. For Bluetooth run ./scripts/bluetooth_audio.sh (see README).")
+    elif not any("bluetooth" in m for m in st["microphones"]) and not any("bluetooth" in m for m in st["speakers"]):
+        print("No Bluetooth audio device connected. Pair one with ./scripts/bluetooth_audio.sh <MAC>.")
 
 
 def devices():

@@ -23,7 +23,7 @@ mic ─► VAD ─► speech-to-text ─► orchestrator ◄──────�
 | `app/llm/` | Meta client, Ollama client, router with fallback, decision helper |
 | `app/memory/store.py` | SQLite storage |
 | `app/web/` | admin API (`server.py`) and page (`static/index.html`) |
-| `scripts/` | `download_models.py`, `diagnose.py`, `check_install.py`, `install_mithi.sh` (optional local TTS) |
+| `scripts/` | `download_models.py`, `diagnose.py`, `check_install.py`, `bluetooth_audio.sh` (Bluetooth mic/speaker setup), `install_mithi.sh` (optional local TTS) |
 | `systemd/sonku.service` | service template |
 | `tests/` | `pytest` suite (no hardware needed) |
 
@@ -71,12 +71,23 @@ Sonku asks the sound server (PipeWire) which microphones and speakers exist, ran
 (default `bluetooth,usb,other`), makes the best ones the system defaults, and re-checks every 10 s, so a Bluetooth
 headset that connects later is picked up and a disconnected one is dropped. The dashboard's **Audio devices** card
 shows the choice and has a *Rescan* button. `diagnose.py audio` prints the same from the shell.
+
+### Bluetooth mic + speaker setup (on the Pi)
+```bash
+./scripts/bluetooth_audio.sh            # enable linger + bluetooth + PipeWire user units, show devices
+./scripts/bluetooth_audio.sh <MAC>      # pair + trust + connect one headset so it reconnects at boot
+./scripts/bluetooth_audio.sh --restart  # restart PipeWire user units when audio gets stuck
+```
+This runs the four manual steps for you:
+`sudo loginctl enable-linger $USER`, `sudo systemctl enable --now bluetooth`,
+`systemctl --user enable --now pipewire pipewire-pulse wireplumber`, and (with `--restart`)
+`systemctl --user restart wireplumber pipewire pipewire-pulse`. Manual pairing is
+`bluetoothctl` → `power on`, `agent on`, `default-agent`, `scan on`, `pair <MAC>`, `trust <MAC>`, `connect <MAC>`.
 - Set `AUDIO_PRIORITY=usb,bluetooth,other` to prefer the Jabra when both are connected.
 - Bluetooth microphones need the headset (HFP) profile; in music (A2DP) mode only the speaker exists and the
   microphone is taken from the next device in the list.
-- Pair once and trust the device so it reconnects at boot: `bluetoothctl trust <MAC>`.
-- The service must reach your PipeWire session: `sudo loginctl enable-linger $USER` and keep
-  `Environment=XDG_RUNTIME_DIR=/run/user/<uid>` (`id -u`) in `sonku.service` (the template does this).
+- The service must reach your PipeWire session: `sudo loginctl enable-linger $USER` (the installer and the
+  script both do this) and keep `Environment=XDG_RUNTIME_DIR=/run/user/<uid>` (`id -u`) in `sonku.service` (the template does this).
 - No sound server? Set `AUDIO_BACKEND=alsa` and use `AUDIO_INPUT_MATCH` / `AUDIO_OUTPUT_DEVICE`.
 - `AUDIO_OUTPUT_VOLUME` (100) scales Sonku's voice up/down; also adjustable live in Settings.
 

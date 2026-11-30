@@ -42,7 +42,8 @@ try:
 except Exception:
     pass
 for tool, needed, hint in [("sox", True, "sudo apt install sox libsox-fmt-mp3"), ("paplay", False, "sound server playback"),
-                           ("pactl", False, "sound server (PipeWire) control"), ("aplay", False, "ALSA playback"), ("rpicam-still", False, "Pi camera tools")]:
+                           ("pactl", False, "sound server (PipeWire) control"), ("aplay", False, "ALSA playback"), ("rpicam-still", False, "Pi camera tools"),
+                           ("bluetoothctl", False, "Bluetooth pairing (sudo apt install bluetooth bluez)")]:
     out("PASS" if shutil.which(tool) else ("FAIL" if needed else "WARN"), f"{tool} {'found' if shutil.which(tool) else 'missing - ' + hint}")
 
 # ---------------------------------------------------------------- code version
@@ -123,6 +124,46 @@ section("face models")
 for name in ("face_detection_yunet_2023mar.onnx", "face_recognition_sface_2021dec.onnx"):
     p = ROOT / "models" / name
     out("PASS" if p.exists() and p.stat().st_size > 50_000 else "FAIL", f"models/{name}" + ("" if p.exists() else " missing - run scripts/download_models.py"))
+
+# ---------------------------------------------------------------- bluetooth audio
+section("bluetooth audio")
+def _run(cmd, timeout=4):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.stdout.strip()
+    except Exception:
+        return ""
+
+if shutil.which("systemctl"):
+    bt = _run(["systemctl", "is-active", "bluetooth.service"])
+    out("PASS" if bt == "active" else "WARN", f"bluetooth.service is {bt or 'unknown'}" +
+        ("" if bt == "active" else " - run: sudo systemctl enable --now bluetooth"))
+    for unit in ("pipewire", "pipewire-pulse", "wireplumber"):
+        st = _run(["systemctl", "--user", "is-active", unit])
+        if not st:
+            out("WARN", f"{unit} user unit state unknown (no systemd --user session here?)")
+        else:
+            out("PASS" if st == "active" else "WARN", f"{unit} user unit is {st}" +
+                ("" if st == "active" else f" - run: systemctl --user enable --now {unit}"))
+    import getpass
+    linger = _run(["loginctl", "show-user", getpass.getuser()])
+    out("PASS" if "Linger=yes" in linger else "WARN",
+        "loginctl linger enabled (PipeWire survives logout)" if "Linger=yes" in linger
+        else "loginctl linger off - run: sudo loginctl enable-linger $USER")
+if shutil.which("pactl"):
+    srcs = _run(["pactl", "list", "short", "sources"])
+    snks = _run(["pactl", "list", "short", "sinks"])
+    if not srcs and not snks:
+        out("WARN", "pactl sees no sources/sinks - is PipeWire running? ./scripts/bluetooth_audio.sh --restart")
+    else:
+        out("PASS" if "bluez" in srcs.lower() else "WARN",
+            "Bluetooth microphone visible (bluez source)" if "bluez" in srcs.lower()
+            else "no bluez source: headset absent or in A2DP music mode (mic needs HSP/HFP)")
+        out("PASS" if "bluez" in snks.lower() else "WARN",
+            "Bluetooth speaker visible (bluez sink)" if "bluez" in snks.lower()
+            else "no bluez sink: pair with ./scripts/bluetooth_audio.sh <MAC>")
+else:
+    out("WARN", "pactl missing - cannot list Bluetooth sources/sinks (sudo apt install pipewire-pulse)")
 
 # ---------------------------------------------------------------- service and ollama
 section("service")
