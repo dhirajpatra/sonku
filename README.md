@@ -48,6 +48,7 @@ sudo systemctl enable sonku    # start on boot (install_dependencies.sh already 
 Admin panel: `http://<pi-ip>:8000` (user `ADMIN_USER`, password `ADMIN_PASSWORD`). It is HTTP on your LAN, so do not expose the port to the internet.
 
 ## How it behaves
+0. **Startup hello.** On every start Sonku tells the room it may need a few seconds per question — to understand it, search for the right answer, and remember the person and earlier conversations (`STARTUP_ANNOUNCE=false` turns it off).
 1. **Known face**: greeted by name in that person's last language once recognised (usually within ~10 s of being noticed) and keeps listening, no wake word. Not greeted again within `GREET_COOLDOWN_MIN`.
 2. **Unknown face**: after `UNKNOWN_CONFIRM_SEC` (3 s) in view Sonku offers to remember them (see Strangers below), or just say "sonku". It asks the name, asks permission ("may I remember your face?"), and stores face templates. Say "forget me" to delete your face and conversations. To enrol the whole household up front, say "remember my family". When the family list is full, strangers are ignored until spoken to (see Full house below).
 3. **Conversation** ends after `SESSION_TIMEOUT_SEC` of silence, on "goodbye", or when the person walks away.
@@ -103,8 +104,16 @@ shows the choice and has a *Rescan* button. `diagnose.py audio` prints the same 
 - **Less waiting.** If an answer is slower than `THINKING_CUE_AFTER_SEC` (2.5 s) Sonku says "Hmm, let me think." Short casual
   turns use the lightest Meta reasoning level; real questions and photos keep `META_REASONING_EFFORT`
   (`META_ADAPTIVE_EFFORT=false` turns that off). Every turn logs `stt_ms`, `llm_first_sentence_ms`, `first_audio_ms`, `effort`.
+- **Short replies, tail questions.** Every spoken reply is capped at `MAX_REPLY_SENTENCES` (3, 0 for no cap, live in Settings):
+  longer answers give the most important part first and offer to continue. Replies end with a short follow-up question when
+  it fits the conversation.
+- **Age-aware tone.** Each person gets an age group — child, adult or senior — estimated once from the camera
+  (`AGE_ESTIMATE=false` turns it off) and correctable in the People tab. Sonku talks to a young student like a caring
+  parent, to an adult like a friend and guide, and to an older person like a respectful guide and guardian.
 
 ## Recognition: how faces are followed
+Frames are captured at the highest resolution the camera supports (`CAMERA_HIGH_RES`, capped at `CAMERA_MAX_SIDE`, 1920),
+so faces are recognised from sharp pixels; detection itself still runs on a small copy to stay fast on the Pi.
 Each face in view is tracked from frame to frame and identified on its own, so several people are recognised at the same
 time (`FACE_MAX_PEOPLE`, default 6). A new face is sampled every `PRESENCE_IDENTIFY_SEC` (10 s) while it is being
 identified; one strong match is enough, a weaker one needs two samples that agree, and the last few frames are averaged to
