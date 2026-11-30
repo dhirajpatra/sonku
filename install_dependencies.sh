@@ -9,6 +9,7 @@ APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 VENV="${VENV:-$HOME/robot_env}"
 ME="$(id -un)"
 cd "$APP_DIR"
+source ~/robot_env/bin/activate
 
 if [ "$(id -u)" = 0 ]; then
   echo "Run as your normal user (not sudo); the script uses sudo itself when needed."
