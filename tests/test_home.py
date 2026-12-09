@@ -56,6 +56,8 @@ class FakeCast:
 class FakeHueBridge:
     pressed = False
     states = {}
+    _BASE = {"1": {"name": "Bedroom Light", "on": False, "bri": 80},
+             "2": {"name": "Hall Light", "on": True, "bri": 60}}
 
     def __init__(self, ip, username=None):
         self.ip, self.username = ip, username
@@ -69,10 +71,14 @@ class FakeHueBridge:
     def lights(self):
         if not self.username:
             raise HueError("unauthorized")
-        return {
-            "1": {"name": "Bedroom Light", "on": False, "bri": 80, "reachable": True},
-            "2": {"name": "Hall Light", "on": True, "bri": 60, "reachable": True},
-        }
+        out = {}
+        for lid, info in FakeHueBridge._BASE.items():
+            st = FakeHueBridge.states.get(lid, {})
+            out[lid] = {"name": info["name"],
+                        "on": st["on"] if st.get("on") is not None else info["on"],
+                        "bri": st["bri"] if st.get("bri") is not None else info["bri"],
+                        "reachable": True}
+        return out
 
     def set_state(self, lid, on=None, bri01=None):
         FakeHueBridge.states[lid] = {"on": on, "bri": bri01}

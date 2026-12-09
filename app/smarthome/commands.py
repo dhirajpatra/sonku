@@ -16,6 +16,10 @@ _POWER_OFF = re.compile(r"\b(turn|switch|power)\s+(off)\b\s*(?:the\s+)?(.*?)\s*$
 _POWER_FLIP = re.compile(r"\b(turn|switch)\s+(?:the\s+)?(.+?)\s+(on|off)\b", re.I)
 _POWER_BARE = re.compile(r"\b(lights?|lamps?|bulbs?|tvs?|televisions?|speakers?|chromecasts?)\s+(on|off)\b", re.I)
 _TOGGLE = re.compile(r"\btoggle\s+(?:the\s+)?(.+)", re.I)
+_STATE_DID = re.compile(r"\bdid i leave\b\s*(?:the\s+)?(.+?)\s+(on|off)\b(?:\s+in\s+(?:the\s+)?(.+?))?\s*[?.!]*\s*$", re.I)
+_STATE_IS = re.compile(r"\bis\b\s*(?:the\s+)?(.+?)\s+(on|off)\b(?:\s+in\s+(?:the\s+)?(.+?))?\s*[?.!]*\s*$", re.I)
+_STATE_WHAT = re.compile(r"\bwhat(?:'s| is| did i leave)\s+(on|off)\b(?:\s+in\s+(?:the\s+)?(.+?))?\s*[?.!]*\s*$", re.I)
+_STATE_WHEN = re.compile(r"\bwhen did\b\s*(?:the\s+)?(.+?)\s+(?:turn\s+|switch\s+|go\s+)?(on|off)\b\s*[?.!]*\s*$", re.I)
 _BRIGHT_SET = re.compile(r"\bset\s+(?:the\s+)?(.+?)\s+brightness\s+to\s+(\d{1,3})", re.I)
 _BRIGHT_BARE = re.compile(r"\bbrightness\b\s*(?:to\s+|of\s+|at\s+)?(\d{1,3})", re.I)
 _DIM = re.compile(r"\b(dim|brighten)\b\s*(?:the\s+)?(.*?)(?:\s+by\s+" + _NUM.pattern + r")?\s*$", re.I)
@@ -58,7 +62,7 @@ def spoken_digits(text: str) -> str:
 
 @dataclass
 class Command:
-    kind: str  # power|brightness|volume|mute|media|play|app|announce|scan|hue|matter|bridge|list|help
+    kind: str  # power|brightness|volume|mute|media|play|app|announce|scan|hue|matter|bridge|list|help|state
     action: str = ""
     target: str = ""  # free text; the manager resolves it to devices
     value: int | str | None = None
@@ -66,7 +70,7 @@ class Command:
 
 
 def _clean_target(text: str) -> str:
-    text = re.sub(r"\b(please|now|quickly)\b", " ", text, flags=re.I)
+    text = re.sub(r"\b(please|now|quickly|still|currently)\b", " ", text, flags=re.I)
     text = re.sub(r"[?.!,]+$", "", text).strip()
     return re.sub(r"\s+", " ", text)
 
@@ -97,6 +101,18 @@ def parse_home_command(text: str) -> Command | None:
     m = _APP.search(t)
     if m:
         return Command("app", m.group(1).lower(), _clean_target(m.group(2) or ""))
+
+    # State questions before power: "is the TV on" asks, it must not switch anything.
+    m = _STATE_DID.search(t) or _STATE_IS.search(t)
+    if m:
+        target = _clean_target(m.group(1) + (" " + m.group(3) if m.group(3) else ""))
+        return Command("state", "ask", target, m.group(2).lower())
+    m = _STATE_WHAT.search(t)
+    if m:
+        return Command("state", "list", _clean_target(m.group(2) or ""), m.group(1).lower())
+    m = _STATE_WHEN.search(t)
+    if m:
+        return Command("state", "when", _clean_target(m.group(1)), m.group(2).lower())
 
     for pat, action in ((_POWER_ON, "on"), (_POWER_OFF, "off")):
         m = pat.search(t)

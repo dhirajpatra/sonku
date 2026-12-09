@@ -60,6 +60,49 @@ CREATE TABLE IF NOT EXISTS devices(
   enabled INTEGER NOT NULL DEFAULT 1,
   created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS routines(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  triggers TEXT NOT NULL DEFAULT '[]',
+  actions TEXT NOT NULL DEFAULT '[]',
+  only_when TEXT NOT NULL DEFAULT 'any',
+  last_fired TEXT NOT NULL DEFAULT '',
+  created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS routine_runs(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  routine_id INTEGER REFERENCES routines(id) ON DELETE CASCADE,
+  ts REAL NOT NULL,
+  trigger TEXT NOT NULL DEFAULT '',
+  ok INTEGER NOT NULL DEFAULT 1,
+  detail TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_runs_routine ON routine_runs(routine_id, id);
+CREATE TABLE IF NOT EXISTS device_states(
+  device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+  on_state INTEGER,
+  bri INTEGER,
+  ts REAL NOT NULL,
+  source TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS device_events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts REAL NOT NULL,
+  device_id INTEGER REFERENCES devices(id) ON DELETE CASCADE,
+  source TEXT NOT NULL DEFAULT '',
+  on_state INTEGER,
+  bri INTEGER,
+  detail TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_events_device ON device_events(device_id, id);
+CREATE TABLE IF NOT EXISTS safety_events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts REAL NOT NULL,
+  kind TEXT NOT NULL,
+  confidence REAL NOT NULL DEFAULT 0,
+  detail TEXT NOT NULL DEFAULT ''
+);
 """
 
 
@@ -350,6 +393,85 @@ class MemoryStore:
 
     def delete_device(self, did: int) -> bool:
         return self._run("DELETE FROM devices WHERE id=?", (did,)).rowcount > 0
+
+    # -- routines ---------------------------------------------------------------
+    def add_routine(self, name: str, triggers: str = "[]", actions: str = "[]", only_when: str = "any") -> int:
+        cur = self._run(
+            "INSERT INTO routines(name, triggers, actions, only_when, created_at) VALUES(?,?,?,?,?)",
+            (name.strip(), triggers, actions, only_when, time.time()))
+        return int(cur.lastrowid)
+
+    def list_routines(self) -> list[dict]:
+        return self._all("SELECT * FROM routines ORDER BY name COLLATE NOCASE")
+
+    def get_routine(self, rid: int) -> dict | None:
+        return self._one("SELECT * FROM routines WHERE id=?", (rid,))
+
+    def update_routine(self, rid: int, **fields) -> bool:
+        allowed = {"name", "enabled", "triggers", "actions", "only_when", "last_fired"}
+        sets, args = [], []
+        for k, v in fields.items():
+            if k in allowed and v is not None:
+                sets.append(f"{k}=?")
+                args.append(v)
+        if not sets:
+            return False
+        return self._run(f"UPDATE routines SET {', '.join(sets)} WHERE id=?", (*args, rid)).rowcount > 0
+
+    def delete_routine(self, rid: int) -> bool:
+        self._run("DELETE FROM routine_runs WHERE routine_id=?", (rid,))
+        return self._run("DELETE FROM routines WHERE id=?", (rid,)).rowcount > 0
+
+    def record_run(self, routine_id: int, trigger: str, ok: bool, detail: str = "") -> None:
+        self._run("INSERT INTO routine_runs(routine_id, ts, trigger, ok, detail) VALUES(?,?,?,?,?)",
+                  (routine_id, time.time(), trigger, int(ok), detail[:500]))
+
+    def list_runs(self, limit: int = 50, routine_id: int | None = None) -> list[dict]:
+        if routine_id is None:
+            return self._all(
+                "SELECT r.*, p.name AS routine_name FROM routine_runs r "
+                "LEFT JOIN routines p ON p.id=r.routine_id ORDER BY r.id DESC LIMIT ?", (limit,))
+        return self._all("SELECT * FROM routine_runs WHERE routine_id=? ORDER BY id DESC LIMIT ?", (routine_id, limit))
+
+    # -- device states / history ----------------------------------------------
+    def set_device_state(self, did: int, on, bri, source: str) -> bool:
+        """Upsert last-known state. Returns True when on/off flipped (a real transition)."""
+        prev = self._one("SELECT on_state FROM device_states WHERE device_id=?", (did,))
+        self._run("INSERT INTO device_states(device_id, on_state, bri, ts, source) VALUES(?,?,?,?,?) "
+                  "ON CONFLICT(device_id) DO UPDATE SET on_state=excluded.on_state, bri=excluded.bri, "
+                  "ts=excluded.ts, source=excluded.source",
+                  (did, None if on is None else int(bool(on)), bri, time.time(), source))
+        return prev is not None and on is not None and prev["on_state"] is not None and bool(prev["on_state"]) != bool(on)
+
+    def get_device_states(self) -> dict[int, dict]:
+        return {r["device_id"]: {"on": r["on_state"], "bri": r["bri"], "ts": r["ts"], "source": r["source"]}
+                for r in self._all("SELECT * FROM device_states")}
+
+    def log_device_event(self, did: int, source: str, on, bri, detail: str = "") -> None:
+        self._run("INSERT INTO device_events(ts, device_id, source, on_state, bri, detail) VALUES(?,?,?,?,?,?)",
+                  (time.time(), did, source, None if on is None else int(bool(on)), bri, detail[:200]))
+
+    def device_history(self, did: int, limit: int = 20) -> list[dict]:
+        return self._all("SELECT * FROM device_events WHERE device_id=? ORDER BY id DESC LIMIT ?", (did, limit))
+
+    def last_transition(self, did: int, want_on: bool) -> dict | None:
+        return self._one("SELECT * FROM device_events WHERE device_id=? AND on_state=? ORDER BY id DESC LIMIT 1",
+                         (did, int(want_on)))
+
+    def prune_device_events(self, keep: int = 2000) -> int:
+        return self._run("DELETE FROM device_events WHERE id NOT IN "
+                         "(SELECT id FROM device_events ORDER BY id DESC LIMIT ?)", (keep,)).rowcount
+
+    # -- safety events ------------------------------------------------------------
+    def log_safety_event(self, kind: str, confidence: float, detail: str = "") -> None:
+        self._run("INSERT INTO safety_events(ts, kind, confidence, detail) VALUES(?,?,?,?)",
+                  (time.time(), kind, confidence, detail[:200]))
+
+    def list_safety_events(self, limit: int = 50) -> list[dict]:
+        return self._all("SELECT * FROM safety_events ORDER BY id DESC LIMIT ?", (limit,))
+
+    def recent_safety_events(self, minutes: float) -> list[dict]:
+        return self._all("SELECT * FROM safety_events WHERE ts > ? ORDER BY id DESC", (time.time() - minutes * 60,))
 
     # -- runtime settings -------------------------------------------------------
     def get_settings(self) -> dict[str, str]:

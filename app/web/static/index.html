@@ -174,13 +174,22 @@
       <div class="row" style="margin-top:12px"><input type="text" id="matter-code" placeholder="11-digit share code" style="flex:1;min-width:200px" autocomplete="off"><button class="btn" id="btn-matter-pair">Pair device</button></div>
       <div class="scroll" style="margin-top:12px"><table id="matter-table"></table></div>
     </div>
-    <div class="card"><h2>Devices</h2><div class="scroll"><table id="home-table"></table></div></div>
+    <div class="card"><h2>Devices</h2><div class="scroll"><table id="home-table"></table></div>
+      <div class="row" style="margin-top:12px"><button class="btn quiet" id="btn-states">Check now</button></div>
+      <p class="muted">State is last-known; Check now re-reads every light and switch. Ask Sonku "did I leave the bedroom light on?" any time.</p>
+    </div>
     <div class="card"><h2>Announce on speakers</h2>
       <div class="row"><input type="text" id="ann-text" placeholder="Dinner is ready" style="flex:2;min-width:200px"><input type="text" id="ann-target" placeholder="speaker (empty = all)" style="flex:1;min-width:160px"><button class="btn" id="btn-ann">Announce</button></div>
       <p class="muted">By voice: "announce dinner is ready on the kitchen speaker".</p>
     </div>
     <div class="card"><h2>Add a device by hand</h2>
       <div class="row"><input type="text" id="dev-name" placeholder="Name" style="flex:1;min-width:140px"><input type="text" id="dev-room" placeholder="Room" style="flex:1;min-width:120px"><select id="dev-driver"><option value="cast">Chromecast</option><option value="hue">Hue</option></select><select id="dev-kind"><option value="light">light</option><option value="tv">TV</option><option value="speaker">speaker</option><option value="switch">switch</option></select><input type="text" id="dev-addr" placeholder="address (Hue light no.)" style="flex:1;min-width:160px" autocomplete="off"><button class="btn" id="btn-dev-add">Add</button></div>
+    </div>
+    <div class="card"><h2>Safety listening</h2>
+      <p class="muted">Sonku samples the room between conversations for smoke/CO alarms and breaking glass, and shouts when it hears one. Sustained alarms are reliably caught; a single crash can fall between samples.</p>
+      <dl id="safety-status"></dl>
+      <div class="row" style="margin-top:12px"><button class="btn quiet" id="btn-safety-now">Listen now</button></div>
+      <div class="scroll" style="margin-top:12px"><table id="safety-table"></table></div>
     </div>
     <div class="card"><h2>Talk to Sonku from Google</h2>
       <p class="muted">Google routines can't call Sonku directly, so use a bridge: a Home Assistant automation (easiest), Tasker, or any tool that can POST this webhook. Device commands run instantly; anything else is answered by Sonku's brain.</p>
@@ -189,6 +198,25 @@
       <h3>Home Assistant example</h3>
       <pre id="ha-yaml" style="font-size:12.5px;white-space:pre-wrap;background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:10px"></pre>
     </div>
+  </section>
+
+  <section id="routines">
+    <div class="card"><h2>Routines</h2>
+      <p class="muted">Automations: a trigger (time, someone home, everyone left) runs actions. Say "run good night" to fire one by voice.</p>
+      <div class="scroll"><table id="routine-table"></table></div>
+    </div>
+    <div class="card"><h2 id="rt-form-title">New routine</h2>
+      <div class="row"><input type="text" id="rt-name" placeholder="Name, e.g. Good night" style="flex:2;min-width:200px" autocomplete="off">
+        <label class="muted">Only when <select id="rt-only"><option value="any">any time</option><option value="home">someone home</option><option value="away">nobody home</option></select></label></div>
+      <h3>Trigger</h3>
+      <div class="row"><select id="rt-trig-type"><option value="time">Daily time</option><option value="arrive">Someone comes home</option><option value="leave">Everyone left</option></select>
+        <input type="time" id="rt-time" value="22:00"><span id="rt-days" class="row"></span></div>
+      <h3>Actions</h3>
+      <div id="rt-actions"></div>
+      <div class="row" style="margin-top:8px"><button class="btn quiet" id="btn-rt-add-action">+ Add action</button></div>
+      <div class="row" style="margin-top:14px"><button class="btn" id="btn-rt-save">Save routine</button><button class="btn quiet" id="btn-rt-cancel">Cancel</button></div>
+    </div>
+    <div class="card"><h2>Recent runs</h2><div class="scroll"><table id="routine-runs"></table></div></div>
   </section>
 
   <section id="settings">
@@ -229,13 +257,13 @@ const fmtTime = (t) => t ? new Date(t * 1000).toLocaleString() : "never";
 const fmtDur = (s) => s > 3600 ? Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min" : s > 60 ? Math.floor(s / 60) + " min" : s + " s";
 function fill(id, rows) { const d = $(id); d.replaceChildren(); for (const [k, v, cls] of rows) { d.append(el("dt", {}, k), el("dd", { class: cls || "" }, v)); } }
 
-const TABS = [["dashboard", "Dashboard"], ["people", "People"], ["chats", "Conversations"], ["camera", "Camera"], ["cloud", "Cloud"], ["home", "Home"], ["settings", "Settings"], ["logs", "Logs"]];
+const TABS = [["dashboard", "Dashboard"], ["people", "People"], ["chats", "Conversations"], ["camera", "Camera"], ["cloud", "Cloud"], ["home", "Home"], ["routines", "Routines"], ["settings", "Settings"], ["logs", "Logs"]];
 let current = "dashboard";
 function show(name) {
   current = name;
   for (const [id] of TABS) { $(id).classList.toggle("on", id === name); }
   for (const b of $("tabs").children) b.setAttribute("aria-selected", b.dataset.id === name);
-  if (name === "people") loadPeople(); if (name === "chats") loadChats(); if (name === "settings") loadSettings(); if (name === "logs") loadLogs(); if (name === "cloud") loadCloud(); if (name === "home") loadHome();
+  if (name === "people") loadPeople(); if (name === "chats") loadChats(); if (name === "settings") loadSettings(); if (name === "logs") loadLogs(); if (name === "cloud") loadCloud(); if (name === "home") loadHome(); if (name === "routines") loadRoutines();
   history.replaceState(null, "", "#" + name);
 }
 for (const [id, label] of TABS) { const b = el("button", { role: "tab", "data-id": id, onclick: () => show(id) }, label); $("tabs").append(b); }
@@ -246,6 +274,7 @@ async function refresh() {
     $("pill").textContent = s.robot.paused ? "paused" : s.robot.state;
     const alerts = [];
     if (s.memory_alert) alerts.push(el("div", { class: "banner " + (s.memory.status === "full" ? "bad" : "") }, s.memory_alert));
+    for (const e of (s.safety && s.safety.recent) || []) alerts.push(el("div", { class: "banner bad" }, "Safety: heard " + e.kind + " " + fmtTime(e.ts) + " — please check!"));
     for (const [k, v] of Object.entries(s.health)) if (v.startsWith("unavailable")) alerts.push(el("div", { class: "banner bad" }, k + " " + v));
     $("alert").replaceChildren(...alerts);
     const r = s.robot, p = s.presence;
@@ -336,7 +365,7 @@ async function loadLogs() {
   box.replaceChildren(...rows.map((r) => el("div", { class: r.level }, new Date(r.ts * 1000).toLocaleTimeString() + " " + r.level + " " + r.msg)));
   box.scrollTop = box.scrollHeight;
 }
-const QUICK_KEYS = ["llm_backend", "greeting_enabled", "search_enabled", "proactive_enabled", "max_reply_sentences", "home_enabled"];
+const QUICK_KEYS = ["llm_backend", "greeting_enabled", "search_enabled", "proactive_enabled", "max_reply_sentences", "home_enabled", "automation_enabled", "safety_enabled"];
 async function loadQuick() {
   let rows;
   try { rows = await api("/settings"); } catch (e) { return; }
@@ -413,9 +442,19 @@ async function loadHome() {
     }
   }
   const rows = await api("/home/devices"), t = $("home-table");
-  t.replaceChildren(el("tr", {}, ...["Name", "Room", "Type", "Control", ""].map((h) => el("th", {}, h))));
-  if (!rows.length) t.append(el("tr", {}, el("td", { colspan: 5, class: "muted" }, "Nothing yet. Scan for Google devices above, pair Hue, or add one by hand.")));
+  let states = {};
+  try { for (const s of await api("/home/states")) states[s.id] = s; } catch (e) {}
+  const ago = (ts) => {
+    if (!ts) return "";
+    const m = Math.max(0, Math.floor((Date.now() / 1000 - ts) / 60));
+    return m < 1 ? "just now" : m < 60 ? m + "m ago" : Math.floor(m / 60) + "h ago";
+  };
+  t.replaceChildren(el("tr", {}, ...["Name", "Room", "Type", "State", "Control", ""].map((h) => el("th", {}, h))));
+  if (!rows.length) t.append(el("tr", {}, el("td", { colspan: 6, class: "muted" }, "Nothing yet. Scan for Google devices above, pair Hue, or add one by hand.")));
   for (const d of rows) {
+    const s = states[d.id] || {};
+    const stateText = s.on == null ? (d.kind === "light" || d.kind === "switch" ? "unknown" : "–")
+      : (s.on ? "on" + (s.bri ? " " + s.bri + "%" : "") : "off") + (s.ts ? " · " + ago(s.ts) : "");
     const ctl = el("td", { class: "row" });
     const go = (action, value, label) => el("button", { class: "btn quiet", onclick: () => act(async () => { const r = await api("/home/devices/" + d.id + "/action", "POST", { action, value }); toast(r.result); }) }, label);
     if (d.kind === "light" || d.kind === "switch") {
@@ -430,7 +469,7 @@ async function loadHome() {
       const url = el("input", { type: "text", placeholder: "media link", style: "width:140px" });
       ctl.append(url, el("button", { class: "btn quiet", onclick: () => act(async () => { if (!url.value.trim()) throw new Error("Paste a media link first"); const r = await api("/home/devices/" + d.id + "/action", "POST", { action: "play_url", value: url.value.trim() }); toast(r.result); }) }, "Play"));
     }
-    t.append(el("tr", {}, el("td", {}, (d.enabled ? "" : "(off) ") + d.name), el("td", {}, d.room || "–"), el("td", {}, d.driver + " / " + d.kind), ctl,
+    t.append(el("tr", {}, el("td", {}, (d.enabled ? "" : "(off) ") + d.name), el("td", {}, d.room || "–"), el("td", {}, d.driver + " / " + d.kind), el("td", {}, stateText), ctl,
       el("td", { class: "row" },
         el("button", { class: "btn quiet", onclick: async () => { const n = prompt("New name", d.name); if (n) { await act(() => api("/home/devices/" + d.id, "PATCH", { name: n }), "Renamed"); loadHome(); } } }, "Rename"),
         el("button", { class: "btn quiet", onclick: async () => { const n = prompt("Room", d.room || ""); if (n !== null) { await act(() => api("/home/devices/" + d.id, "PATCH", { room: n }), "Room saved"); loadHome(); } } }, "Room"),
@@ -439,6 +478,87 @@ async function loadHome() {
   }
   $("ha-yaml").textContent = haYaml();
   fill("hook-info", [["Webhook", location.origin + "/api/home/hook"], ["Token", hookToken ? "••••" + hookToken.slice(-4) : "hidden — press Show token"]]);
+  try {
+    const sec = await api("/safety");
+    fill("safety-status", [
+      ["Listening", sec.enabled ? (sec.listening ? "on" : "on (no microphone)") : "off (see Settings)", sec.listening ? "ok" : "warn"],
+      ["Last sample", sec.last_sample ? fmtTime(sec.last_sample) : "never"],
+      ["Last result", sec.last_result.length ? sec.last_result.map((d) => d.kind + " " + Math.round(d.confidence * 100) + "%").join(", ") : "nothing"]]);
+    const st2 = $("safety-table");
+    st2.replaceChildren(el("tr", {}, ...["When", "Sound", "Confidence", "Detail"].map((h) => el("th", {}, h))));
+    if (!sec.events.length) st2.append(el("tr", {}, el("td", { colspan: 4, class: "muted" }, "No danger sounds heard.")));
+    for (const e of sec.events) st2.append(el("tr", {}, el("td", {}, fmtTime(e.ts)), el("td", {}, e.kind), el("td", {}, Math.round(e.confidence * 100) + "%"), el("td", {}, e.detail)));
+  } catch (e) { fill("safety-status", [["Safety", "error: " + e.message, "bad"]]); }
+}
+const RT_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const RT_ACTIONS = ["device", "announce", "say", "volume", "pause", "resume", "backup", "http"];
+const RT_DEVICE_OPS = ["on", "off", "toggle", "brightness", "volume", "volume_up", "volume_down", "mute", "unmute", "play", "pause", "stop", "quit", "play_url"];
+let rtDevices = [], rtEditId = null;
+function rtTrigText(triggers) {
+  return (JSON.parse(triggers || "[]")).map((t) => {
+    if (t.type === "time") return (t.days.length === 7 ? "daily " : t.days.map((d) => RT_DAYS[d]).join(",") + " ") + t.at;
+    return t.type === "arrive" ? "someone home" : t.type === "leave" ? "everyone left" : t.type;
+  }).join(" · ");
+}
+function rtActionRow(a) {
+  a = a || { type: "device" };
+  const row = el("div", { class: "row", style: "margin-bottom:8px" });
+  const type = el("select", { class: "a-type" }, RT_ACTIONS.map((x) => el("option", x === a.type ? { selected: "" } : {}, x)));
+  const dev = el("select", { class: "a-dev" }, rtDevices.map((d) => el("option", d.id === a.device_id ? { selected: "", value: d.id } : { value: d.id }, d.name)));
+  const op = el("select", { class: "a-op" }, RT_DEVICE_OPS.map((x) => el("option", x === a.action ? { selected: "" } : {}, x)));
+  const val = el("input", { type: "text", class: "a-val", placeholder: "value", value: a.value ?? "", style: "width:110px" });
+  const text = el("input", { type: "text", class: "a-text", placeholder: "text", value: a.text || "", style: "flex:1;min-width:160px" });
+  const target = el("input", { type: "text", class: "a-target", placeholder: "speaker (announce)", value: a.target || "", style: "width:150px" });
+  const method = el("select", { class: "a-method" }, ["GET", "POST"].map((x) => el("option", x === a.method ? { selected: "" } : {}, x)));
+  const url = el("input", { type: "text", class: "a-url", placeholder: "https://…", value: a.url || "", style: "flex:1;min-width:160px" });
+  const del = el("button", { class: "btn danger", onclick: () => row.remove() }, "×");
+  const sync = () => {
+    const t = type.value;
+    for (const [n, show] of [[dev, t === "device"], [op, t === "device"], [val, t === "device" || t === "volume"],
+      [text, t === "announce" || t === "say"], [target, t === "announce"], [method, t === "http"], [url, t === "http"]]) n.style.display = show ? "" : "none";
+    if (t === "volume") { val.placeholder = "0-100"; val.value = a.value ?? val.value; } else val.placeholder = "value";
+  };
+  type.onchange = sync; sync();
+  row.append(type, dev, op, val, text, target, method, url, del);
+  return row;
+}
+function rtResetForm() {
+  rtEditId = null; $("rt-form-title").textContent = "New routine";
+  $("rt-name").value = ""; $("rt-only").value = "any"; $("rt-trig-type").value = "time"; $("rt-time").value = "22:00";
+  for (const c of document.querySelectorAll("#rt-days input")) c.checked = true;
+  $("rt-actions").replaceChildren(rtActionRow());
+}
+async function loadRoutines() {
+  if (!$("rt-days").children.length) $("rt-days").append(...RT_DAYS.map((d, i) => el("label", {}, el("input", { type: "checkbox", value: i, checked: "" }), d)));
+  if (!$("rt-actions").children.length) $("rt-actions").append(rtActionRow());
+  rtDevices = await api("/home/devices");
+  const rows = await api("/routines"), t = $("routine-table");
+  t.replaceChildren(el("tr", {}, ...["Name", "On", "Trigger", "Next run", "Actions", ""].map((h) => el("th", {}, h))));
+  if (!rows.length) t.append(el("tr", {}, el("td", { colspan: 6, class: "muted" }, "No routines yet. Create one below — e.g. Good night at 22:00.")));
+  for (const r of rows) {
+    const acts = JSON.parse(r.actions || "[]");
+    const tgl = el("select", {}, [el("option", r.enabled ? { selected: "", value: "1" } : { value: "1" }, "on"), el("option", !r.enabled ? { selected: "", value: "0" } : { value: "0" }, "off")]);
+    tgl.onchange = () => act(async () => { await api("/routines/" + r.id, "PATCH", { enabled: tgl.value === "1" }); loadRoutines(); });
+    t.append(el("tr", {}, el("td", {}, r.name + (r.only_when === "any" ? "" : " (" + r.only_when + " only)")), el("td", {}, tgl),
+      el("td", {}, rtTrigText(r.triggers)), el("td", {}, r.next_run ? fmtTime(r.next_run) : "—"),
+      el("td", {}, acts.map((a) => a.type).join(", ")),
+      el("td", { class: "row" },
+        el("button", { class: "btn quiet", onclick: () => act(async () => { const o = await api("/routines/" + r.id + "/run", "POST"); loadRoutines(); toast(o.detail); }) }, "Run"),
+        el("button", { class: "btn quiet", onclick: () => {
+          rtEditId = r.id; $("rt-form-title").textContent = "Edit routine";
+          $("rt-name").value = r.name; $("rt-only").value = r.only_when;
+          const tr = JSON.parse(r.triggers || "[]")[0] || { type: "time", at: "22:00", days: [0, 1, 2, 3, 4, 5, 6] };
+          $("rt-trig-type").value = tr.type; $("rt-time").value = tr.at || "22:00";
+          for (const c of document.querySelectorAll("#rt-days input")) c.checked = (tr.days || [0, 1, 2, 3, 4, 5, 6]).includes(Number(c.value));
+          $("rt-actions").replaceChildren(...acts.map(rtActionRow));
+          window.scrollTo(0, $("rt-form-title").offsetTop);
+        } }, "Edit"),
+        el("button", { class: "btn danger", onclick: async () => { if (confirm("Delete routine " + r.name + "?")) { await act(() => api("/routines/" + r.id, "DELETE"), "Deleted"); loadRoutines(); } } }, "Delete"))));
+  }
+  const runs = await api("/routines/runs?limit=20"), rt2 = $("routine-runs");
+  rt2.replaceChildren(el("tr", {}, ...["When", "Routine", "Trigger", "Result"].map((h) => el("th", {}, h))));
+  if (!runs.length) rt2.append(el("tr", {}, el("td", { colspan: 4, class: "muted" }, "Nothing ran yet.")));
+  for (const r of runs) rt2.append(el("tr", {}, el("td", {}, fmtTime(r.ts)), el("td", {}, r.routine_name || ("#" + r.routine_id)), el("td", {}, r.trigger), el("td", { class: r.ok ? "" : "bad" }, r.detail)));
 }
 async function act(fn, ok) { try { await fn(); if (ok) toast(ok); } catch (e) { toast(e.message); } }
 
@@ -467,6 +587,8 @@ $("btn-drive-disc").onclick = () => act(async () => { if (confirm("Disconnect Go
 $("btn-goto-home").onclick = () => show("home");
 $("btn-scan").onclick = () => act(async () => { toast("Scanning your Wi-Fi…"); const r = await api("/home/scan", "POST"); loadHome(); refresh(); toast(r.found.length ? ("Found: " + r.found.join(", ") + (r.added.length ? " (" + r.added.length + " new)" : "")) : "No Google devices found"); });
 $("btn-home-refresh").onclick = () => loadHome();
+$("btn-states").onclick = () => act(async () => { const r = await api("/home/states/refresh", "POST"); loadHome(); toast(r.changes.length ? ("Changed: " + r.changes.join(", ")) : ("Checked " + r.updated + ", no changes")); });
+$("btn-safety-now").onclick = () => act(async () => { toast("Listening…"); const r = await api("/safety/sample", "POST"); loadHome(); refresh(); toast(r.detections.length ? ("Heard: " + r.detections.map((d) => d.kind).join(", ")) : "Nothing dangerous heard"); });
 $("btn-hue-pair").onclick = () => act(async () => { const r = await api("/home/hue/pair", "POST", { bridge_ip: $("hue-ip").value.trim() }); if (r.need_button) { $("hue-ip").value = r.bridge_ip; toast("Press the round button on the bridge, then press Pair again"); } else { loadHome(); refresh(); toast("Paired " + r.lights.length + " lights"); } });
 $("btn-bridge-refresh").onclick = () => loadHome();
 $("btn-matter-server").onclick = () => act(async () => { await api("/home/matter/server", "POST", { url: $("matter-server").value.trim() }); loadHome(); }, "Server saved");
@@ -476,6 +598,29 @@ $("btn-dev-add").onclick = () => act(async () => { const n = $("dev-name").value
 $("btn-hook-show").onclick = () => act(async () => { const r = await api("/home/token"); hookToken = r.token; loadHome(); toast("Token loaded into the example below"); });
 $("btn-hook-copy").onclick = () => act(async () => { const r = await api("/home/token"); hookToken = r.token; const s = "POST " + location.origin + r.path + "  Authorization: Bearer " + r.token; await navigator.clipboard.writeText(s); loadHome(); toast("Copied"); });
 $("btn-hook-rotate").onclick = () => act(async () => { if (confirm("Make a new webhook token? Bridges using the old one will stop working.")) { const r = await api("/home/token/rotate", "POST"); hookToken = r.token; loadHome(); toast("New token issued"); } });
+$("btn-rt-add-action").onclick = () => $("rt-actions").append(rtActionRow());
+$("btn-rt-cancel").onclick = () => rtResetForm();
+$("btn-rt-save").onclick = () => act(async () => {
+  const q = (row, cls) => row.querySelector(cls);
+  const actions = [];
+  for (const row of document.querySelectorAll("#rt-actions > div")) {
+    const t = q(row, ".a-type").value;
+    if (t === "device") actions.push({ type: t, device_id: Number(q(row, ".a-dev").value), action: q(row, ".a-op").value, value: q(row, ".a-val").value.trim() || null });
+    else if (t === "announce") actions.push({ type: t, text: q(row, ".a-text").value.trim(), target: q(row, ".a-target").value.trim() });
+    else if (t === "say") actions.push({ type: t, text: q(row, ".a-text").value.trim() });
+    else if (t === "volume") actions.push({ type: t, value: Number(q(row, ".a-val").value) });
+    else if (t === "http") actions.push({ type: t, method: q(row, ".a-method").value, url: q(row, ".a-url").value.trim() });
+    else actions.push({ type: t });
+  }
+  const tt = $("rt-trig-type").value;
+  const triggers = tt === "time"
+    ? [{ type: "time", at: $("rt-time").value, days: [...document.querySelectorAll("#rt-days input:checked")].map((c) => Number(c.value)) }]
+    : [{ type: tt }];
+  const body = { name: $("rt-name").value.trim(), only_when: $("rt-only").value, triggers, actions };
+  if (rtEditId) { await api("/routines/" + rtEditId, "PATCH", body); toast("Routine saved"); }
+  else { await api("/routines", "POST", body); toast("Routine created"); }
+  rtResetForm(); loadRoutines(); refresh();
+});
 
 setInterval(() => { if (document.hidden) return; refresh(); if (current === "camera") $("live").src = "/api/camera/snapshot?t=" + Date.now(); if (current === "logs") loadLogs(); }, 2000);
 $("live").onerror = () => { $("live-note").textContent = "Camera not available."; }; $("live").onload = () => { $("live-note").textContent = ""; };

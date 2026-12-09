@@ -197,6 +197,59 @@ PHRASES: dict[str, dict[str, str]] = {
         "hi": "मैं पहले से आपके गूगल होम ऐप में हूँ। आप वहाँ से मेरी आवाज़ बदल सकते हैं या मुझे बंद कर सकते हैं।",
     },
     "home_error": {"en": "Sorry, that didn't work: {detail}", "hi": "माफ़ कीजिए, यह नहीं हुआ: {detail}"},
+    "routine_list": {"en": "Your routines: {items}.", "hi": "आपकी दिनचर्याएँ: {items}।"},
+    "routine_none": {
+        "en": "You don't have any routines yet. Create one in the admin panel, then say run and its name.",
+        "hi": "आपकी कोई दिनचर्या अभी नहीं है। व्यवस्थापक पैनल में बनाइए, फिर चलाएँ और उसका नाम कहिए।",
+    },
+    "routine_ran": {"en": "Running {name}: {detail}", "hi": "{name} चला रहा हूँ: {detail}"},
+    "routine_error": {"en": "That routine failed: {detail}", "hi": "वह दिनचर्या नहीं चली: {detail}"},
+    "routine_off": {
+        "en": "Routines are turned off. The admin can switch them on in Settings.",
+        "hi": "दिनचर्याएँ बंद हैं। व्यवस्थापक इन्हें सेटिंग्स में चालू कर सकते हैं।",
+    },
+    "state_answer": {"en": "{answer}, {name} is {st}{extra}.", "hi": "{answer}, {name} {st} है{extra}।"},
+    "state_stale": {
+        "en": "I can't reach {name} right now. Last I checked {ago}, it was {st}.",
+        "hi": "मैं {name} तक अभी नहीं पहुँच पा रहा। {ago} वह {st} था।",
+    },
+    "state_never": {
+        "en": "I don't know yet — I haven't seen {name}.",
+        "hi": "मुझे अभी नहीं पता — मैंने {name} को देखा नहीं है।",
+    },
+    "state_no_record": {
+        "en": "I have no record of that, but {name} is currently {st}.",
+        "hi": "इसका कोई रिकॉर्ड नहीं है, लेकिन {name} अभी {st} है।",
+    },
+    "state_list_on": {"en": "On: {items}.", "hi": "चालू हैं: {items}।"},
+    "state_list_off": {"en": "Off: {items}.", "hi": "बंद हैं: {items}।"},
+    "state_all_off": {"en": "Everything is off.", "hi": "सब कुछ बंद है।"},
+    "state_all_on": {"en": "Everything is on.", "hi": "सब कुछ चालू है।"},
+    "state_tv_note": {
+        "en": "(I didn't check the TVs — ask about one by name.)",
+        "hi": "(मैंने टीवी नहीं देखे — किसी एक का नाम लेकर पूछिए।)",
+    },
+    "state_when": {"en": "{name} turned {st} {ago}{src}.", "hi": "{name} {ago} {st} हुआ{src}।"},
+    "safety_alarm": {
+        "en": "Warning! I hear a smoke or carbon monoxide alarm going off! Please check immediately!",
+        "hi": "चेतावनी! मुझे धुएँ या कार्बन मोनोऑक्साइड का अलार्म बजता सुनाई दे रहा है! कृपया तुरंत देखिए!",
+    },
+    "safety_glass": {
+        "en": "I heard something that might be breaking glass. Everything may be fine, but please check.",
+        "hi": "मुझे कुछ ऐसा सुनाई दिया जो टूटता शीशा हो सकता है। सब ठीक हो सकता है, लेकिन कृपया देख लीजिए।",
+    },
+    "safety_quiet": {
+        "en": "All quiet. No danger sounds in the last 24 hours.",
+        "hi": "सब शांत है। पिछले 24 घंटों में कोई खतरनाक आवाज़ नहीं।",
+    },
+    "safety_report": {
+        "en": "{n} safety alerts in the last day: {items}.",
+        "hi": "पिछले दिन में {n} सुरक्षा चेतावनियाँ: {items}।",
+    },
+    "safety_off": {
+        "en": "Safety listening is turned off. The admin can switch it on in Settings.",
+        "hi": "सुरक्षा सुनवाई बंद है। व्यवस्थापक इसे सेटिंग्स में चालू कर सकते हैं।",
+    },
 }
 
 SETUP_POSES = ("setup_pose_straight", "setup_pose_left", "setup_pose_right")

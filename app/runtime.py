@@ -9,6 +9,7 @@ import time
 from app import __version__
 from app.audio.devices import AudioRouter
 from app.audio.recorder import Recorder
+from app.automation.engine import AutomationEngine
 from app.audio.stt import STT
 from app.audio.tts import TTS
 from app.cloud.gdrive import GoogleDrive
@@ -21,6 +22,7 @@ from app.llm.router import LLMRouter
 from app.logging_setup import RING
 from app.memory.cache import PersonCache
 from app.memory.store import MemoryStore
+from app.safety.monitor import SafetyMonitor
 from app.smarthome.manager import HomeManager
 from app.search.cache import CacheBackend
 from app.search.semantic import SemanticCache
@@ -55,6 +57,8 @@ class Runtime:
         self.watcher: PresenceWatcher | None = None
         self.orch = Orchestrator(self)
         self.maint = Maintenance(self)
+        self.automation = AutomationEngine(self)
+        self.safety = SafetyMonitor(self)
         self._started = False
 
     def _try(self, name: str, fn) -> bool:
@@ -114,6 +118,8 @@ class Runtime:
         self.router.warm_async()
         self.orch.start()
         self.maint.start()
+        self.automation.start()
+        self.safety.start()
         threading.Thread(target=self._announce_startup, daemon=True, name="startup-announce").start()
 
     def _announce_startup(self) -> None:
@@ -131,7 +137,7 @@ class Runtime:
 
     def stop(self) -> None:
         log.info("shutting down")
-        for t in (self.orch, self.maint, self.watcher):
+        for t in (self.orch, self.maint, self.watcher, self.automation, self.safety):
             if t:
                 t.stop()
         if self.orch.is_alive():
@@ -160,6 +166,8 @@ class Runtime:
             "semantic": self.semantic.stats(),
             "gdrive": self.drive.status(),
             "home": self.home.status(),
+            "automation": self.automation.status(),
+            "safety": self.safety.status(),
             "memory_alert": self.maint.alert,
             "log_errors": sum(1 for r in RING.buf if r["level"] in ("ERROR", "CRITICAL")),
         }

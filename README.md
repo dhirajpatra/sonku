@@ -24,6 +24,8 @@ mic ─► VAD ─► speech-to-text ─► orchestrator ◄──────�
 | `app/memory/store.py` | SQLite storage |
 | `app/cloud/gdrive.py` | optional Google Drive backup (OAuth + upload, `requests` only) |
 | `app/smarthome/` | Cast TVs/speakers + Hue + Matter: voice commands, admin Home tab, Google-side webhook |
+| `app/automation/` | routines: time/presence triggers, device/speech/HTTP actions |
+| `app/safety/` | smoke/CO alarm + glass-break listening, alerts, safety report |
 | `matter-bridge/` | Node.js sidecar: Sonku itself as Matter Speaker + Robot switch (BLE pairing, Google Home app) |
 | `app/web/` | admin API (`server.py`) and page (`static/index.html`) |
 | `scripts/` | `download_models.py`, `diagnose.py`, `check_install.py`, `bluetooth_audio.sh` (Bluetooth mic/speaker setup), `install_mithi.sh` (optional local TTS) |
@@ -161,6 +163,26 @@ badge needs CSA certification. Pairing codes persist across restarts (no re-pair
 `node bridge.mjs --storage-clear` (also forgets fabrics). Without a Bluetooth adapter the bridge still
 runs: pair with the manual code over the LAN. It uses port 5541 (the Matter *controller* server uses
 5540) and needs IPv6 on the LAN, like all Matter.
+
+## Routines (automations)
+The **Routines** tab (or API) builds automations: a trigger — daily time + weekdays, someone comes
+home (camera face), everyone left (no face for `ROUTINE_AWAY_MIN`) — runs actions: device control,
+speaker announcements, speech, volume, pause/resume, Drive backup, or plain HTTP calls to bridge
+anything else (e.g. Home Assistant). Routines can be limited to home/away, run on demand from the
+panel, or by voice ("run good night", "list my routines"). Every run is logged with its result.
+## Device-state memory ("did I leave it on?")
+Sonku logs every switch and brightness change it makes, plus changes it spots elsewhere (a light
+flipped in the Google Home app). Ask "did I leave the bedroom light on?", "what's on?", "what's on
+in the bedroom?", "when did the hall light turn on?" — lights and switches are re-read live before
+answering, TVs report their player state, and stale answers say so. The Home tab shows last-known
+state per device with a Check-now button.
+## Safety listening (smoke/CO alarms, breaking glass)
+Sonku samples the room between conversations (never its own voice) and checks every captured
+utterance for Temporal-3/Temporal-4 alarm beeps (~3.2 kHz rhythm) and glass-break crashes. On a hit
+it speaks a warning, logs the event, shows a red dashboard banner, and (by default) announces on
+Google speakers; repeats cool down for `SAFETY_COOLDOWN_MIN`. Say "are we safe" for a 24 h report.
+Honest limits: repeating alarms are reliably caught, but a single crash can fall between samples
+(glass reports say "possible"), and loud claps can false-positive — there is no emergency calling.
 
 ## Behaving like a family member
 - **Everyone in view.** Every face (up to `FACE_MAX_PEOPLE`, 6) is recognised each time, not just the biggest. Several known people arriving

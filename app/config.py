@@ -87,6 +87,11 @@ EDITABLE: dict[str, tuple[str, str, list[str] | None]] = {
     "gdrive_backup_interval_hours": ("int", "Hours between automatic Drive backups", None),
     "home_enabled": ("bool", "Smart home control (Chromecast, Google speakers, Hue lights)", None),
     "home_announce_volume": ("int", "Announcement volume on Google speakers (0-100)", None),
+    "automation_enabled": ("bool", "Routines: run scheduled and presence-triggered automations", None),
+    "routine_away_min": ("int", "Minutes with no face before 'everyone left' routines fire", None),
+    "safety_enabled": ("bool", "Listen for smoke/CO alarms and breaking glass", None),
+    "safety_announce": ("bool", "Also announce safety alerts on Google speakers", None),
+    "safety_cooldown_min": ("int", "Minutes between repeat alerts for the same sound", None),
 }
 
 
@@ -214,6 +219,13 @@ class Settings:
     hue_bridge_ip: str
     matter_server_url: str
     matter_bridge_url: str
+    automation_enabled: bool
+    routine_away_min: int
+    safety_enabled: bool
+    safety_announce: bool
+    safety_cooldown_min: int
+    safety_sample_sec: float
+    safety_every_sec: float
     # web / misc
     web_host: str
     web_port: int
@@ -351,6 +363,13 @@ class Settings:
             hue_bridge_ip=_s("HUE_BRIDGE_IP"),
             matter_server_url=_s("MATTER_SERVER_URL", "ws://localhost:5580/ws"),
             matter_bridge_url=_s("MATTER_BRIDGE_URL", "http://127.0.0.1:5542"),
+            automation_enabled=_b("AUTOMATION_ENABLED", True),
+            routine_away_min=_i("ROUTINE_AWAY_MIN", 5),
+            safety_enabled=_b("SAFETY_ENABLED", True),
+            safety_announce=_b("SAFETY_ANNOUNCE", True),
+            safety_cooldown_min=_i("SAFETY_COOLDOWN_MIN", 10),
+            safety_sample_sec=_f("SAFETY_SAMPLE_SEC", 6.0),
+            safety_every_sec=_f("SAFETY_EVERY_SEC", 25.0),
             web_host=_s("WEB_HOST", "0.0.0.0"),
             web_port=_i("WEB_PORT", 8000),
             admin_user=_s("ADMIN_USER", "admin"),
@@ -394,6 +413,10 @@ class Settings:
             raise ValueError("gdrive_backup_interval_hours must be at least 1")
         if key == "home_announce_volume" and not (0 <= val <= 100):
             raise ValueError("home_announce_volume must be between 0 and 100")
+        if key == "routine_away_min" and val < 1:
+            raise ValueError("routine_away_min must be at least 1")
+        if key == "safety_cooldown_min" and val < 1:
+            raise ValueError("safety_cooldown_min must be at least 1")
         if key == "audio_priority":
             parts = [x.strip() for x in str(val).lower().split(",") if x.strip()]
             if not parts or any(x not in ("bluetooth", "usb", "other") for x in parts):

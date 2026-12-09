@@ -131,7 +131,7 @@ def test_matter_control(mhome, rt):
     assert mhome.control(did, "on") == "Bedside Lamp on"
     assert mhome.control(did, "brightness", 30) == "Bedside Lamp brightness 30%"
     assert ("bri", 1, 1, 30) in mhome._matter.calls
-    assert mhome.control(did, "toggle") == "Bedside Lamp toggled"
+    assert mhome.control(did, "toggle") == "Bedside Lamp off"  # was switched on above, toggles back
     plug = rt.store.add_device("Plug", "matter", "switch", address="1:1")
     with pytest.raises(HomeError, match="cannot be dimmed"):
         mhome.control(plug, "brightness", 50)

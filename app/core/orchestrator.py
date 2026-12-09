@@ -125,6 +125,10 @@ class Orchestrator(threading.Thread):
             if not new_text:
                 break
             text, lang = new_text, new_lang
+        try:
+            self.rt.safety.check_audio(audio, 16000)  # an alarm sounding mid-chat still alerts
+        except Exception:
+            log.exception("safety utterance check failed")
         if not text:
             log.info("[mic] captured %.1fs of sound (loudest %d, threshold %d) but speech-to-text returned nothing",
                      len(audio) / 16000, self.rt.recorder.last_peak, self.rt.recorder.last_thr)
@@ -463,6 +467,14 @@ class Orchestrator(threading.Thread):
                 return self._stage_hue_link(sess, text, lang)
             if intents.is_forget(text):
                 return self._forget(sess, lang)
+            auto_reply = self._try_automation(sess, text, lang, stt_ms)
+            if auto_reply is not None:
+                sess.last_activity = time.time()
+                return auto_reply
+            safe_reply = self._try_safety(sess, text, lang, stt_ms)
+            if safe_reply is not None:
+                sess.last_activity = time.time()
+                return safe_reply
             if intents.is_goodbye(text):
                 self._say(phrase("bye", phrase_lang("bye", lang)), lang)
                 self._end_session("goodbye")
@@ -764,6 +776,28 @@ class Orchestrator(threading.Thread):
         self.state = "listening" if self.session else "idle"
         return reply
 
+    def _try_safety(self, sess: Session, text: str, lang: str, stt_ms: int = 0) -> str | None:
+        t0 = time.time()
+        try:
+            reply = self.rt.safety.handle_text(text, lang)
+        except Exception:
+            log.exception("safety voice report failed")
+            return None
+        if reply is None:
+            return None
+        self._say(reply, lang)
+        total = int((time.time() - t0) * 1000)
+        self.metrics = {"stt_ms": stt_ms, "total_ms": total, "backend": "safety",
+                        "vision": False, "search_used": False, "semantic_hit": False}
+        sess.history += [("user", text), ("assistant", reply)]
+        limit = self.s.history_turns * 2
+        if len(sess.history) > limit:
+            del sess.history[: limit // 2]
+        self.rt.store.add_interaction(sess.person_id, lang, text, reply, "safety", total, False)
+        self._last_robot_speech = time.time()
+        self.state = "listening" if self.session else "idle"
+        return reply
+
     def _hue_start(self, sess: Session, lang: str, t0: float, text: str) -> str:
         reply, needs_button = self.rt.home.hue_quick(lang)
         if needs_button:
@@ -807,6 +841,29 @@ class Orchestrator(threading.Thread):
                 log.exception("home webhook command failed")
                 reply = phrase("home_error", "en", detail=exc)
         return {"reply": reply, "command": True} if reply is not None else None
+
+    # -- routines ------------------------------------------------------------------
+    def _try_automation(self, sess: Session, text: str, lang: str, stt_ms: int = 0) -> str | None:
+        t0 = time.time()
+        try:
+            reply = self.rt.automation.handle_text(text, lang)
+        except Exception as exc:
+            log.exception("routine voice command failed")
+            reply = phrase("routine_error", phrase_lang("routine_error", lang), detail=exc)
+        if reply is None:
+            return None
+        self._say(reply, lang)
+        total = int((time.time() - t0) * 1000)
+        self.metrics = {"stt_ms": stt_ms, "total_ms": total, "backend": "routine",
+                        "vision": False, "search_used": False, "semantic_hit": False}
+        sess.history += [("user", text), ("assistant", reply)]
+        limit = self.s.history_turns * 2
+        if len(sess.history) > limit:
+            del sess.history[: limit // 2]
+        self.rt.store.add_interaction(sess.person_id, lang, text, reply, "routine", total, False)
+        self._last_robot_speech = time.time()
+        self.state = "listening" if self.session else "idle"
+        return reply
 
     # --------------------------------------------------------------------- chat
     def _speech_ready(self) -> bool:

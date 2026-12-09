@@ -14,6 +14,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
 from app import __version__
+from app.automation.engine import RoutineError, validate_routine
 from app.cloud.gdrive import DriveError
 from app.core.phrases import setup_pose_prompts
 from app.logging_setup import RING
@@ -118,6 +119,21 @@ class MatterServerBody(BaseModel):
 
 class MatterPairBody(BaseModel):
     code: str = Field(min_length=1, max_length=200)
+
+
+class RoutineBody(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    triggers: list = Field(default_factory=list)
+    actions: list = Field(default_factory=list)
+    only_when: str = "any"
+
+
+class RoutinePatchBody(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    enabled: bool | None = None
+    triggers: list | None = None
+    actions: list | None = None
+    only_when: str | None = None
 
 
 def create_app(rt: Runtime) -> FastAPI:
@@ -430,6 +446,25 @@ def create_app(rt: Runtime) -> FastAPI:
         except HomeError as exc:
             raise HTTPException(422, str(exc))
 
+    @api.get("/home/states")
+    def home_states() -> list[dict]:
+        states = rt.store.get_device_states()
+        out = []
+        for d in rt.store.list_devices():
+            st = states.get(d["id"], {})
+            on = st.get("on")
+            out.append({"id": d["id"], "name": d["name"], "room": d["room"], "kind": d["kind"],
+                        "on": None if on is None else bool(on), "bri": st.get("bri"),
+                        "ts": st.get("ts", 0.0), "source": st.get("source", "")})
+        return out
+
+    @api.post("/home/states/refresh")
+    def home_states_refresh() -> dict:
+        try:
+            return rt.home.refresh_states("poll")
+        except HomeError as exc:
+            raise HTTPException(422, str(exc))
+
     @api.get("/home/hue/bridges")
     def hue_bridges() -> dict:
         return {"configured": s.hue_bridge_ip, "found": rt.home.hue.discover_bridges()}
@@ -492,6 +527,69 @@ def create_app(rt: Runtime) -> FastAPI:
     @api.get("/home/token")
     def home_token() -> dict:
         return {"token": rt.home.webhook_token(), "path": "/api/home/hook"}
+
+    # ---- routines ---------------------------------------------------------------
+    @api.get("/routines")
+    def routines() -> list[dict]:
+        out = []
+        for row in rt.store.list_routines():
+            out.append({**row, "next_run": rt.automation.next_run(row)})
+        return out
+
+    @api.post("/routines")
+    def routines_add(body: RoutineBody) -> dict:
+        try:
+            triggers, actions, only_when = validate_routine(body.name, body.triggers, body.actions, body.only_when)
+        except RoutineError as exc:
+            raise HTTPException(422, str(exc))
+        rid = rt.store.add_routine(body.name, triggers, actions, only_when)
+        log.info("admin added routine %s", body.name)
+        return {"id": rid}
+
+    @api.patch("/routines/{rid}")
+    def routines_update(rid: int, body: RoutinePatchBody) -> dict:
+        row = rt.store.get_routine(rid)
+        if row is None:
+            raise HTTPException(404, "No such routine")
+        import json as _json
+
+        triggers = _json.loads(row["triggers"]) if body.triggers is None else body.triggers
+        actions = _json.loads(row["actions"]) if body.actions is None else body.actions
+        try:
+            triggers_j, actions_j, only_when = validate_routine(
+                body.name or row["name"], triggers, actions, body.only_when or row["only_when"])
+        except RoutineError as exc:
+            raise HTTPException(422, str(exc))
+        rt.store.update_routine(rid, name=body.name, enabled=body.enabled,
+                                triggers=triggers_j, actions=actions_j, only_when=only_when, last_fired="")
+        return {"ok": True}
+
+    @api.delete("/routines/{rid}")
+    def routines_delete(rid: int) -> dict:
+        if not rt.store.delete_routine(rid):
+            raise HTTPException(404, "No such routine")
+        return {"ok": True}
+
+    @api.post("/routines/{rid}/run")
+    def routines_run(rid: int) -> dict:
+        try:
+            return rt.automation.run_routine(rid, "manual")
+        except RoutineError as exc:
+            raise HTTPException(422, str(exc))
+
+    @api.get("/routines/runs")
+    def routines_runs(limit: int = 50, routine_id: int | None = None) -> list[dict]:
+        return rt.store.list_runs(min(max(limit, 1), 200), routine_id)
+
+    # ---- safety -------------------------------------------------------------------
+    @api.get("/safety")
+    def safety() -> dict:
+        return {**rt.safety.status(), "events": rt.store.list_safety_events(20)}
+
+    @api.post("/safety/sample")
+    def safety_sample() -> dict:
+        dets = rt.safety.sample_once()
+        return {"detections": [{"kind": d.kind, "confidence": d.confidence, "detail": d.detail} for d in dets]}
 
     @api.post("/home/token/rotate")
     def home_token_rotate() -> dict:
