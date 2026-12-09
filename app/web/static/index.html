@@ -46,6 +46,9 @@
   button.btn.danger { background: var(--bad); color: #fff; }
   button.btn:focus-visible, input:focus-visible, select:focus-visible, nav button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   input[type=text], input[type=number], select { padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: var(--ink); min-width: 0; }
+  input[type=range] { accent-color: var(--accent); }
+  .card h3 { font-size: 14px; margin: 16px 0 8px; }
+  code { font-size: 13px; background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   #live { width: 100%; max-width: 640px; border-radius: var(--radius); border: 1px solid var(--line); background: #000; aspect-ratio: 4/3; object-fit: cover; }
   .log { font: 12.5px/1.45 ui-monospace, "Cascadia Mono", Menlo, monospace; white-space: pre-wrap; max-height: 520px; overflow: auto; }
@@ -74,6 +77,20 @@
       <div class="card"><h2>Hardware and services</h2><dl id="health"></dl></div>
       <div class="card"><h2>Audio devices</h2><dl id="audio"></dl>
         <div class="row" style="margin-top:12px"><button class="btn quiet" id="btn-rescan">Rescan devices</button></div>
+      </div>
+      <div class="card"><h2>Sound</h2>
+        <div class="row"><input type="range" id="vol" min="0" max="100" step="1" value="100" style="flex:1" aria-label="Speaker volume percent"><b id="vol-label">100%</b></div>
+        <div class="row" style="margin-top:12px"><button class="btn quiet" id="btn-vol-test">Test sound</button></div>
+        <p class="muted">Sonku's voice volume. Saved as soon as you release the slider.</p>
+      </div>
+      <div class="card"><h2>Quick options</h2><div id="quick"></div>
+        <p class="muted">The most-used settings. Everything else lives under the Settings tab.</p>
+      </div>
+      <div class="card"><h2>Google Drive</h2><dl id="drive-mini"></dl>
+        <div class="row" style="margin-top:12px"><button class="btn quiet" id="btn-goto-cloud">Open Cloud tab</button><button class="btn quiet" id="btn-backup-mini">Backup now</button></div>
+      </div>
+      <div class="card"><h2>Smart home</h2><dl id="home-mini"></dl>
+        <div class="row" style="margin-top:12px"><button class="btn quiet" id="btn-goto-home">Open Home tab</button></div>
       </div>
       <div class="card"><h2>Language model</h2><dl id="llm"></dl></div>
     </div>
@@ -110,6 +127,56 @@
 
   <section id="camera">
     <div class="card"><h2>What Sonku sees</h2><img id="live" alt="Live camera view"><p class="muted" id="live-note"></p></div>
+  </section>
+
+  <section id="cloud">
+    <div class="card"><h2>Google Drive backup</h2>
+      <p class="muted">Optional. Connect to save Sonku's memory online and share it between devices. Sonku can only see the files it uploaded itself — never the rest of your Drive.</p>
+      <dl id="drive"></dl>
+      <div id="drive-setup">
+        <h3>1 · Paste your Google credentials</h3>
+        <p class="muted">Google Cloud Console → APIs &amp; Services → Credentials → Create OAuth client (Web application), with the Drive API enabled. Add exactly this redirect URI:</p>
+        <p><code id="redirect-hint"></code></p>
+        <div class="row"><input type="text" id="drive-id" placeholder="Client ID" style="flex:2;min-width:220px" autocomplete="off"><input type="text" id="drive-secret" placeholder="Client secret" style="flex:2;min-width:200px" autocomplete="off"><button class="btn" id="btn-drive-creds">Save</button></div>
+        <h3>2 · Sign in with Google</h3>
+        <div class="row"><input type="text" id="drive-redirect" style="flex:1;min-width:220px" autocomplete="off"><button class="btn" id="btn-drive-link">Open Google sign-in</button></div>
+        <p class="muted">Approve in the new tab and you land back on Sonku. Using a "Desktop app" client instead? Paste the code Google shows you:</p>
+        <div class="row"><input type="text" id="drive-code" placeholder="authorization code" style="flex:1;min-width:220px" autocomplete="off"><button class="btn quiet" id="btn-drive-code">Connect with code</button></div>
+      </div>
+      <div id="drive-connected" style="display:none">
+        <div class="row" style="margin-top:12px"><button class="btn" id="btn-backup">Backup now</button><button class="btn quiet" id="btn-drive-refresh">Refresh files</button><button class="btn danger" id="btn-drive-disc">Disconnect</button></div>
+        <p class="muted">A backup uploads a database snapshot plus people and conversations JSON. Automatic daily backups are under Settings (Drive section).</p>
+      </div>
+    </div>
+    <div class="card"><h2>Backups on Drive</h2><div class="scroll"><table id="drive-table"></table></div></div>
+  </section>
+
+  <section id="home">
+    <div class="card"><h2>Google Home devices</h2>
+      <p class="muted">Sonku finds Chromecasts, Google TVs and Nest speakers on your Wi-Fi by itself — no account needed. Or just say "connect to Google Home".</p>
+      <dl id="home-status"></dl>
+      <div class="row" style="margin-top:12px"><button class="btn" id="btn-scan">Scan for devices</button><button class="btn quiet" id="btn-home-refresh">Refresh</button></div>
+    </div>
+    <div class="card"><h2>Hue lights</h2>
+      <dl id="hue-status"></dl>
+      <div class="row" style="margin-top:12px"><input type="text" id="hue-ip" placeholder="Bridge IP (empty = auto-find)" style="flex:1;min-width:200px" autocomplete="off"><button class="btn" id="btn-hue-pair">Pair bridge</button></div>
+      <p class="muted">Press the round button on the bridge, then press Pair. By voice: say "pair my lights", press, say "done".</p>
+    </div>
+    <div class="card"><h2>Devices</h2><div class="scroll"><table id="home-table"></table></div></div>
+    <div class="card"><h2>Announce on speakers</h2>
+      <div class="row"><input type="text" id="ann-text" placeholder="Dinner is ready" style="flex:2;min-width:200px"><input type="text" id="ann-target" placeholder="speaker (empty = all)" style="flex:1;min-width:160px"><button class="btn" id="btn-ann">Announce</button></div>
+      <p class="muted">By voice: "announce dinner is ready on the kitchen speaker".</p>
+    </div>
+    <div class="card"><h2>Add a device by hand</h2>
+      <div class="row"><input type="text" id="dev-name" placeholder="Name" style="flex:1;min-width:140px"><input type="text" id="dev-room" placeholder="Room" style="flex:1;min-width:120px"><select id="dev-driver"><option value="cast">Chromecast</option><option value="hue">Hue</option></select><select id="dev-kind"><option value="light">light</option><option value="tv">TV</option><option value="speaker">speaker</option><option value="switch">switch</option></select><input type="text" id="dev-addr" placeholder="address (Hue light no.)" style="flex:1;min-width:160px" autocomplete="off"><button class="btn" id="btn-dev-add">Add</button></div>
+    </div>
+    <div class="card"><h2>Talk to Sonku from Google</h2>
+      <p class="muted">Google routines can't call Sonku directly, so use a bridge: a Home Assistant automation (easiest), Tasker, or any tool that can POST this webhook. Device commands run instantly; anything else is answered by Sonku's brain.</p>
+      <dl id="hook-info"></dl>
+      <div class="row" style="margin-top:12px"><button class="btn quiet" id="btn-hook-show">Show token</button><button class="btn quiet" id="btn-hook-copy">Copy</button><button class="btn danger" id="btn-hook-rotate">New token</button></div>
+      <h3>Home Assistant example</h3>
+      <pre id="ha-yaml" style="font-size:12.5px;white-space:pre-wrap;background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:10px"></pre>
+    </div>
   </section>
 
   <section id="settings">
@@ -150,13 +217,13 @@ const fmtTime = (t) => t ? new Date(t * 1000).toLocaleString() : "never";
 const fmtDur = (s) => s > 3600 ? Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min" : s > 60 ? Math.floor(s / 60) + " min" : s + " s";
 function fill(id, rows) { const d = $(id); d.replaceChildren(); for (const [k, v, cls] of rows) { d.append(el("dt", {}, k), el("dd", { class: cls || "" }, v)); } }
 
-const TABS = [["dashboard", "Dashboard"], ["people", "People"], ["chats", "Conversations"], ["camera", "Camera"], ["settings", "Settings"], ["logs", "Logs"]];
+const TABS = [["dashboard", "Dashboard"], ["people", "People"], ["chats", "Conversations"], ["camera", "Camera"], ["cloud", "Cloud"], ["home", "Home"], ["settings", "Settings"], ["logs", "Logs"]];
 let current = "dashboard";
 function show(name) {
   current = name;
   for (const [id] of TABS) { $(id).classList.toggle("on", id === name); }
   for (const b of $("tabs").children) b.setAttribute("aria-selected", b.dataset.id === name);
-  if (name === "people") loadPeople(); if (name === "chats") loadChats(); if (name === "settings") loadSettings(); if (name === "logs") loadLogs();
+  if (name === "people") loadPeople(); if (name === "chats") loadChats(); if (name === "settings") loadSettings(); if (name === "logs") loadLogs(); if (name === "cloud") loadCloud(); if (name === "home") loadHome();
   history.replaceState(null, "", "#" + name);
 }
 for (const [id, label] of TABS) { const b = el("button", { role: "tab", "data-id": id, onclick: () => show(id) }, label); $("tabs").append(b); }
@@ -189,11 +256,26 @@ async function refresh() {
       ["Microphone", a.microphone || (a.mode === "pulse" ? "none found" : "see .env"), a.microphone || a.mode !== "pulse" ? "" : "bad"],
       ["Speaker", a.speaker || (a.mode === "pulse" ? "none found" : "see .env"), a.speaker || a.mode !== "pulse" ? "" : "bad"],
       ["Preferred order", a.priority]]);
+    if (document.activeElement !== $("vol")) { $("vol").value = a.volume ?? 100; $("vol-label").textContent = (a.volume ?? 100) + "%"; }
+    const d = s.gdrive || {};
+    fill("drive-mini", [
+      ["Status", d.connected ? ("Connected" + (d.email ? " as " + d.email : "")) : "Not connected", d.connected ? "ok" : "warn"],
+      ["Folder", d.folder || "Sonku"], ["Last backup", d.last_backup ? fmtTime(d.last_backup) : "never"],
+      ["Auto backup", d.auto_backup ? ("on, every " + d.interval_hours + " h") : "off"]]);
+    $("btn-backup-mini").disabled = !d.connected;
+    const h = s.home || {};
+    fill("home-mini", [
+      ["Control", h.enabled ? "on" : "off", h.enabled ? "ok" : "warn"],
+      ["Devices", String(h.devices ?? 0)],
+      ["Chromecast", h.cast_available ? "installed" : "not installed", h.cast_available ? "ok" : "warn"],
+      ["Hue", h.hue && h.hue.paired ? ("paired (" + h.hue.bridge_ip + ")") : "not paired"]]);
     const l = s.llm;
     fill("llm", [["Mode", l.configured_backend], ["Last answered by", l.last_backend],
       ["Meta key", l.meta_key_set ? "set" : "missing", l.meta_key_set ? "ok" : "warn"],
+      ["Gemini key (" + l.gemini_model + ")", l.gemini_key_set ? "set" : "missing", l.gemini_key_set ? "ok" : "warn"],
       ["Meta skipped for", l.meta_skipped_for_sec ? l.meta_skipped_for_sec + " s after failures" : "no", l.meta_skipped_for_sec ? "warn" : ""],
       ["Meta tokens (since start)", l.meta_usage ? `${l.meta_usage.calls} calls · in ${l.meta_usage.input} (cached ${l.meta_usage.cached}) · out ${l.meta_usage.output} (reasoning ${l.meta_usage.reasoning}) · empty ${l.meta_usage.empty}` : "–"],
+      ["Gemini tokens (since start)", l.gemini_usage ? `${l.gemini_usage.calls} calls · in ${l.gemini_usage.input} (cached ${l.gemini_usage.cached}) · out ${l.gemini_usage.output} · empty ${l.gemini_usage.empty}` : "–"],
       ["Ollama (" + l.ollama_model + ")", l.ollama_up ? "running" : "not reachable", l.ollama_up ? "ok" : "bad"], ["Last error", l.last_error || "none"]]);
     const t = r.last_turn || {}, ms = (v) => v == null ? "–" : v + " ms";
     fill("timing", [["Speech to text", ms(t.stt_ms)], ["First sentence from LLM", ms(t.llm_first_sentence_ms)], ["First audio out", ms(t.first_audio_ms)], ["Whole turn", ms(t.total_ms)], ["Camera used", t.vision ? "yes" : "no"],
@@ -240,6 +322,84 @@ async function loadLogs() {
   box.replaceChildren(...rows.map((r) => el("div", { class: r.level }, new Date(r.ts * 1000).toLocaleTimeString() + " " + r.level + " " + r.msg)));
   box.scrollTop = box.scrollHeight;
 }
+const QUICK_KEYS = ["llm_backend", "greeting_enabled", "search_enabled", "proactive_enabled", "max_reply_sentences", "home_enabled"];
+async function loadQuick() {
+  let rows;
+  try { rows = await api("/settings"); } catch (e) { return; }
+  const q = $("quick");
+  q.replaceChildren();
+  for (const r of rows.filter((x) => QUICK_KEYS.includes(x.key))) {
+    let input;
+    if (r.choices) { input = el("select", { "data-key": r.key }, r.choices.map((c) => el("option", c === r.value ? { selected: "" } : {}, c))); }
+    else if (r.type === "bool") { input = el("select", { "data-key": r.key }, [el("option", r.value ? { selected: "", value: "true" } : { value: "true" }, "on"), el("option", !r.value ? { selected: "", value: "false" } : { value: "false" }, "off")]); }
+    else { input = el("input", { type: "number", step: "any", "data-key": r.key, value: r.value, style: "width:100%" }); }
+    input.onchange = () => act(async () => { const v = {}; v[r.key] = input.value; await api("/settings", "PUT", v); }, r.label + " saved");
+    q.append(el("label", { class: "field" }, r.label, input));
+  }
+}
+async function loadCloud() {
+  const st = await api("/gdrive/status");
+  fill("drive", [
+    ["Status", st.connected ? ("Connected" + (st.email ? " as " + st.email : "")) : "Not connected", st.connected ? "ok" : "warn"],
+    ["Credentials", st.has_credentials ? "saved" : "missing — complete step 1", st.has_credentials ? "ok" : "warn"],
+    ["Folder", st.folder || "Sonku"], ["Last backup", st.last_backup ? fmtTime(st.last_backup) : "never"],
+    ["Auto backup", st.auto_backup ? ("on, every " + st.interval_hours + " h") : "off (see Settings)"]]);
+  $("drive-setup").style.display = st.connected ? "none" : "";
+  $("drive-connected").style.display = st.connected ? "" : "none";
+  const def = location.origin + "/api/gdrive/callback";
+  if (!$("drive-redirect").value) $("drive-redirect").value = def.startsWith("http") ? def : st.default_redirect_uri;
+  $("redirect-hint").textContent = st.default_redirect_uri && !$("drive-redirect").value.startsWith("http") ? st.default_redirect_uri : $("drive-redirect").value;
+  const t = $("drive-table");
+  t.replaceChildren(el("tr", {}, ...["Name", "Size", "Uploaded"].map((h) => el("th", {}, h))));
+  if (!st.connected) { t.append(el("tr", {}, el("td", { colspan: 3, class: "muted" }, "Connect first — your backups will appear here."))); return; }
+  try {
+    const files = await api("/gdrive/files?limit=20");
+    if (!files.length) t.append(el("tr", {}, el("td", { colspan: 3, class: "muted" }, "Nothing uploaded yet. Press Backup now.")));
+    for (const f of files) t.append(el("tr", {}, el("td", {}, f.name), el("td", {}, f.size ? fmtBytes(Number(f.size)) : "–"), el("td", {}, new Date(f.createdTime).toLocaleString())));
+  } catch (e) { t.append(el("tr", {}, el("td", { colspan: 3, class: "muted" }, "Could not list files: " + e.message))); }
+}
+let hookToken = "";
+function haYaml() {
+  const tok = hookToken || "paste-token-here";
+  return "rest_command:\n  sonku_ask:\n    url: \"" + location.origin + "/api/home/hook\"\n    method: POST\n    headers:\n      Authorization: \"Bearer " + tok + "\"\n    payload: '{\"text\": \"{{ text }}\"}'\n    content_type: \"application/json\"\n\n# Then an automation: when Assist hears \"ask Sonku {query}\",\n# call rest_command.sonku_ask with {\"text\": \"{{ trigger.slots.query }}\"}.\n# Sonku replies in the service response; device commands run instantly.\n";
+}
+async function loadHome() {
+  const st = await api("/home/status");
+  fill("home-status", [
+    ["Control", st.enabled ? "on" : "off (see Settings)", st.enabled ? "ok" : "warn"],
+    ["Chromecast library", st.cast_available ? "installed" : "missing — pip install pychromecast, then restart", st.cast_available ? "ok" : "bad"],
+    ["Devices", `${st.devices} (lights ${st.by_kind.light}, TVs ${st.by_kind.tv}, speakers ${st.by_kind.speaker})`],
+    ["Announce volume", st.announce_volume + "% (see Settings)"]]);
+  fill("hue-status", [
+    ["Bridge", st.hue.paired ? st.hue.bridge_ip : "not paired yet", st.hue.paired ? "ok" : "warn"]]);
+  const rows = await api("/home/devices"), t = $("home-table");
+  t.replaceChildren(el("tr", {}, ...["Name", "Room", "Type", "Control", ""].map((h) => el("th", {}, h))));
+  if (!rows.length) t.append(el("tr", {}, el("td", { colspan: 5, class: "muted" }, "Nothing yet. Scan for Google devices above, pair Hue, or add one by hand.")));
+  for (const d of rows) {
+    const ctl = el("td", { class: "row" });
+    const go = (action, value, label) => el("button", { class: "btn quiet", onclick: () => act(async () => { const r = await api("/home/devices/" + d.id + "/action", "POST", { action, value }); toast(r.result); }) }, label);
+    if (d.kind === "light" || d.kind === "switch") {
+      const bri = el("input", { type: "number", min: 1, max: 100, value: 80, style: "width:64px", title: "Brightness %" });
+      ctl.append(go("on", null, "On"), go("off", null, "Off"), bri,
+        el("button", { class: "btn quiet", onclick: () => act(async () => { const r = await api("/home/devices/" + d.id + "/action", "POST", { action: "brightness", value: Number(bri.value) }); toast(r.result); }) }, "Set %"));
+    } else {
+      const vol = el("input", { type: "number", min: 0, max: 100, value: 50, style: "width:64px", title: "Volume %" });
+      ctl.append(go("volume_up", null, "Louder"), go("volume_down", null, "Quieter"), vol,
+        el("button", { class: "btn quiet", onclick: () => act(async () => { const r = await api("/home/devices/" + d.id + "/action", "POST", { action: "volume", value: Number(vol.value) }); toast(r.result); }) }, "Set"),
+        go("mute", null, "Mute"), go("pause", null, "Pause"), go("play", null, "Resume"), go("stop", null, "Stop"));
+      const url = el("input", { type: "text", placeholder: "media link", style: "width:140px" });
+      ctl.append(url, el("button", { class: "btn quiet", onclick: () => act(async () => { if (!url.value.trim()) throw new Error("Paste a media link first"); const r = await api("/home/devices/" + d.id + "/action", "POST", { action: "play_url", value: url.value.trim() }); toast(r.result); }) }, "Play"));
+    }
+    t.append(el("tr", {}, el("td", {}, (d.enabled ? "" : "(off) ") + d.name), el("td", {}, d.room || "–"), el("td", {}, d.driver + " / " + d.kind), ctl,
+      el("td", { class: "row" },
+        el("button", { class: "btn quiet", onclick: async () => { const n = prompt("New name", d.name); if (n) { await act(() => api("/home/devices/" + d.id, "PATCH", { name: n }), "Renamed"); loadHome(); } } }, "Rename"),
+        el("button", { class: "btn quiet", onclick: async () => { const n = prompt("Room", d.room || ""); if (n !== null) { await act(() => api("/home/devices/" + d.id, "PATCH", { room: n }), "Room saved"); loadHome(); } } }, "Room"),
+        el("button", { class: "btn quiet", onclick: async () => { await act(() => api("/home/devices/" + d.id, "PATCH", { enabled: !d.enabled }), d.enabled ? "Disabled" : "Enabled"); loadHome(); } }, d.enabled ? "Disable" : "Enable"),
+        el("button", { class: "btn danger", onclick: async () => { if (confirm("Delete " + d.name + "?")) { await act(() => api("/home/devices/" + d.id, "DELETE"), "Deleted"); loadHome(); } } }, "Delete"))));
+  }
+  $("ha-yaml").textContent = haYaml();
+  fill("hook-info", [["Webhook", location.origin + "/api/home/hook"], ["Token", hookToken ? "••••" + hookToken.slice(-4) : "hidden — press Show token"]]);
+}
 async function act(fn, ok) { try { await fn(); if (ok) toast(ok); } catch (e) { toast(e.message); } }
 
 $("btn-maint").onclick = () => act(async () => { const r = await api("/memory/maintenance", "POST"); toast("Done: " + JSON.stringify(r)); refresh(); });
@@ -251,13 +411,33 @@ $("btn-enroll").onclick = () => act(async () => { const n = $("enroll-name").val
 $("btn-enroll-guided").onclick = () => act(async () => { const n = $("enroll-name").value.trim(); if (!n) throw new Error("Enter a name first"); toast("Follow Sonku's spoken instructions…"); const r = await api("/people/enroll_guided", "POST", { name: n }); $("enroll-name").value = ""; loadPeople(); toast("Saved " + n + " with " + r.faces + " angles"); });
 $("btn-wipe").onclick = () => act(async () => { if (confirm("Delete EVERY person, face and conversation? This cannot be undone.")) { await api("/people?confirm=yes", "DELETE"); loadPeople(); toast("Everything deleted"); } });
 $("btn-clear-chats").onclick = () => act(async () => { if (confirm("Delete all stored conversations?")) { await api("/interactions", "DELETE"); loadChats(); toast("Conversations deleted"); } });
-$("btn-save").onclick = () => act(async () => { const v = {}; for (const i of document.querySelectorAll("#settings-form [data-key]")) v[i.dataset.key] = i.value; await api("/settings", "PUT", v); toast("Settings saved"); });
+$("btn-save").onclick = () => act(async () => { const v = {}; for (const i of document.querySelectorAll("#settings-form [data-key]")) v[i.dataset.key] = i.value; await api("/settings", "PUT", v); toast("Settings saved"); refresh(); });
 $("btn-logs").onclick = loadLogs; $("log-level").onchange = loadLogs;
+$("vol").oninput = () => { $("vol-label").textContent = $("vol").value + "%"; };
+$("vol").onchange = () => act(async () => { await api("/audio/volume", "POST", { volume: Number($("vol").value) }); refresh(); }, "Volume saved");
+$("btn-vol-test").onclick = () => act(async () => { await api("/audio/volume", "POST", { volume: Number($("vol").value), test: true }); }, "Playing test sound");
+$("btn-goto-cloud").onclick = () => show("cloud");
+$("btn-backup-mini").onclick = () => act(async () => { const r = await api("/gdrive/backup", "POST"); refresh(); toast("Uploaded: " + r.files.join(", ")); });
+$("btn-drive-creds").onclick = () => act(async () => { await api("/gdrive/credentials", "POST", { client_id: $("drive-id").value.trim(), client_secret: $("drive-secret").value.trim() }); $("drive-secret").value = ""; loadCloud(); }, "Credentials saved");
+$("btn-drive-link").onclick = () => act(async () => { const r = await api("/gdrive/auth_url", "POST", { redirect_uri: $("drive-redirect").value.trim() }); window.open(r.url, "_blank", "noopener"); toast("Approve in the new tab, then come back"); });
+$("btn-drive-code").onclick = () => act(async () => { await api("/gdrive/exchange", "POST", { code: $("drive-code").value.trim(), redirect_uri: $("drive-redirect").value.trim() }); $("drive-code").value = ""; loadCloud(); refresh(); toast("Connected to Google Drive"); });
+$("btn-backup").onclick = () => act(async () => { toast("Uploading…"); const r = await api("/gdrive/backup", "POST"); loadCloud(); refresh(); toast("Uploaded: " + r.files.join(", ")); });
+$("btn-drive-refresh").onclick = () => loadCloud();
+$("btn-drive-disc").onclick = () => act(async () => { if (confirm("Disconnect Google Drive? Your online backups stay, but Sonku will stop uploading.")) { await api("/gdrive/disconnect", "POST"); loadCloud(); refresh(); toast("Disconnected"); } });
+$("btn-goto-home").onclick = () => show("home");
+$("btn-scan").onclick = () => act(async () => { toast("Scanning your Wi-Fi…"); const r = await api("/home/scan", "POST"); loadHome(); refresh(); toast(r.found.length ? ("Found: " + r.found.join(", ") + (r.added.length ? " (" + r.added.length + " new)" : "")) : "No Google devices found"); });
+$("btn-home-refresh").onclick = () => loadHome();
+$("btn-hue-pair").onclick = () => act(async () => { const r = await api("/home/hue/pair", "POST", { bridge_ip: $("hue-ip").value.trim() }); if (r.need_button) { $("hue-ip").value = r.bridge_ip; toast("Press the round button on the bridge, then press Pair again"); } else { loadHome(); refresh(); toast("Paired " + r.lights.length + " lights"); } });
+$("btn-ann").onclick = () => act(async () => { const t = $("ann-text").value.trim(); if (!t) throw new Error("Type the announcement first"); const r = await api("/home/announce", "POST", { text: t, target: $("ann-target").value.trim() }); $("ann-text").value = ""; toast(r.result); });
+$("btn-dev-add").onclick = () => act(async () => { const n = $("dev-name").value.trim(); if (!n) throw new Error("Give the device a name first"); await api("/home/devices", "POST", { name: n, room: $("dev-room").value.trim(), driver: $("dev-driver").value, kind: $("dev-kind").value, address: $("dev-addr").value.trim() }); $("dev-name").value = ""; $("dev-addr").value = ""; loadHome(); refresh(); toast("Added " + n); });
+$("btn-hook-show").onclick = () => act(async () => { const r = await api("/home/token"); hookToken = r.token; loadHome(); toast("Token loaded into the example below"); });
+$("btn-hook-copy").onclick = () => act(async () => { const r = await api("/home/token"); hookToken = r.token; const s = "POST " + location.origin + r.path + "  Authorization: Bearer " + r.token; await navigator.clipboard.writeText(s); loadHome(); toast("Copied"); });
+$("btn-hook-rotate").onclick = () => act(async () => { if (confirm("Make a new webhook token? Bridges using the old one will stop working.")) { const r = await api("/home/token/rotate", "POST"); hookToken = r.token; loadHome(); toast("New token issued"); } });
 
 setInterval(() => { if (document.hidden) return; refresh(); if (current === "camera") $("live").src = "/api/camera/snapshot?t=" + Date.now(); if (current === "logs") loadLogs(); }, 2000);
 $("live").onerror = () => { $("live-note").textContent = "Camera not available."; }; $("live").onload = () => { $("live-note").textContent = ""; };
 show(location.hash.slice(1) && TABS.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : "dashboard");
-refresh();
+refresh(); loadQuick();
 </script>
 </body>
 </html>

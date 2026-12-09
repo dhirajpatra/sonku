@@ -57,7 +57,7 @@ def _p(key: str, default: str) -> Path:
 
 # key -> (type, label, choices)
 EDITABLE: dict[str, tuple[str, str, list[str] | None]] = {
-    "llm_backend": ("str", "LLM backend", ["meta_api", "ollama"]),
+    "llm_backend": ("str", "LLM backend", ["meta_api", "gemini", "ollama"]),
     "ollama_model": ("str", "Local model (Ollama tag)", None),
     "greeting_enabled": ("bool", "Greet known people", None),
     "greet_cooldown_min": ("float", "Greeting cooldown (minutes)", None),
@@ -82,6 +82,11 @@ EDITABLE: dict[str, tuple[str, str, list[str] | None]] = {
     "audio_output_volume": ("int", "Speaker volume for Sonku's voice (0-100)", None),
     "search_enabled": ("bool", "Search the internet (Tavily) for fresh/factual questions", None),
     "max_reply_sentences": ("int", "Maximum sentences per spoken reply", None),
+    "gdrive_folder_name": ("str", "Google Drive backup folder name", None),
+    "gdrive_auto_backup": ("bool", "Back up memory to Google Drive automatically (when connected)", None),
+    "gdrive_backup_interval_hours": ("int", "Hours between automatic Drive backups", None),
+    "home_enabled": ("bool", "Smart home control (Chromecast, Google speakers, Hue lights)", None),
+    "home_announce_volume": ("int", "Announcement volume on Google speakers (0-100)", None),
 }
 
 
@@ -98,6 +103,10 @@ class Settings:
     max_output_tokens: int
     meta_reasoning_effort: str
     meta_structured: bool
+    gemini_api_key: str
+    gemini_api_url: str
+    gemini_model: str
+    gemini_timeout: float
     ollama_base_url: str
     ollama_model: str
     decision_model: str
@@ -191,6 +200,19 @@ class Settings:
     summary_every_turns: int
     resume_turns: int
     person_cache_size: int
+    # Google Drive (optional online backup; client secret may also live in data/gdrive_credentials.json)
+    gdrive_client_id: str
+    gdrive_client_secret: str
+    gdrive_redirect_uri: str
+    gdrive_folder_name: str
+    gdrive_auto_backup: bool
+    gdrive_backup_interval_hours: int
+    # smart home (Chromecast + Hue over the LAN; Hue key lives in data/hue.json)
+    home_enabled: bool
+    home_announce_volume: int
+    cast_discovery_sec: int
+    hue_bridge_ip: str
+    matter_server_url: str
     # web / misc
     web_host: str
     web_port: int
@@ -224,6 +246,10 @@ class Settings:
             max_output_tokens=_i("MAX_OUTPUT_TOKENS", 1500),
             meta_reasoning_effort=_effort(),
             meta_structured=_b("META_STRUCTURED_INPUT", True),
+            gemini_api_key=_s("GEMINI_API_KEY"),
+            gemini_api_url=_s("GEMINI_API_URL", "https://generativelanguage.googleapis.com/v1beta"),
+            gemini_model=_s("GEMINI_MODEL", "gemini-2.5-flash"),
+            gemini_timeout=_f("GEMINI_TIMEOUT", 25.0),
             ollama_base_url=base.rstrip("/"),
             ollama_model=_s("OLLAMA_MODEL", "qwen3.5:2b-q4_K_M"),
             decision_model=_s("DECISION_MODEL", "qwen3.5:0.8b"),
@@ -312,6 +338,17 @@ class Settings:
             summary_every_turns=_i("SUMMARY_EVERY_TURNS", 20),
             resume_turns=_i("RESUME_TURNS", 6),
             person_cache_size=_i("PERSON_CACHE_SIZE", 5),
+            gdrive_client_id=_s("GDRIVE_CLIENT_ID"),
+            gdrive_client_secret=_s("GDRIVE_CLIENT_SECRET"),
+            gdrive_redirect_uri=_s("GDRIVE_REDIRECT_URI", "http://localhost:8000/api/gdrive/callback"),
+            gdrive_folder_name=_s("GDRIVE_FOLDER_NAME", "Sonku"),
+            gdrive_auto_backup=_b("GDRIVE_AUTO_BACKUP", False),
+            gdrive_backup_interval_hours=_i("GDRIVE_BACKUP_INTERVAL_HOURS", 24),
+            home_enabled=_b("HOME_ENABLED", True),
+            home_announce_volume=_i("HOME_ANNOUNCE_VOLUME", 60),
+            cast_discovery_sec=_i("CAST_DISCOVERY_SEC", 5),
+            hue_bridge_ip=_s("HUE_BRIDGE_IP"),
+            matter_server_url=_s("MATTER_SERVER_URL", "ws://localhost:5580/ws"),
             web_host=_s("WEB_HOST", "0.0.0.0"),
             web_port=_i("WEB_PORT", 8000),
             admin_user=_s("ADMIN_USER", "admin"),
@@ -349,6 +386,12 @@ class Settings:
             raise ValueError("max_memory_gb must be positive")
         if key == "wake_words" and not val:
             raise ValueError("at least one wake word is required")
+        if key == "gdrive_folder_name" and not val:
+            raise ValueError("gdrive_folder_name must not be empty")
+        if key == "gdrive_backup_interval_hours" and val < 1:
+            raise ValueError("gdrive_backup_interval_hours must be at least 1")
+        if key == "home_announce_volume" and not (0 <= val <= 100):
+            raise ValueError("home_announce_volume must be between 0 and 100")
         if key == "audio_priority":
             parts = [x.strip() for x in str(val).lower().split(",") if x.strip()]
             if not parts or any(x not in ("bluetooth", "usb", "other") for x in parts):

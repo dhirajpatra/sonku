@@ -86,8 +86,21 @@ class Maintenance(threading.Thread):
             log.info("compression postponed: conversation in progress")
         if result["compressed_people"] or result["rows_pruned"]:
             store.vacuum()
+        result["drive_backup"] = self._auto_backup()
         self.last_run, self.last_result = time.time(), result
         return result
+
+    def _auto_backup(self) -> str:
+        """Upload to Google Drive when auto-backup is on and the interval has passed."""
+        drive = getattr(self.rt, "drive", None)
+        if drive is None or not drive.auto_backup_due():
+            return "skipped"
+        try:
+            files = drive.backup(self.rt.store)["files"]
+            return f"uploaded {len(files)} files"
+        except Exception as exc:
+            log.warning("automatic Drive backup failed: %s", exc)
+            return f"failed: {exc}"
 
     def _prune_to(self, target_fraction: float) -> int:
         store, removed = self.rt.store, 0

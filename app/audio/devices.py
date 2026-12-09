@@ -120,6 +120,7 @@ class AudioRouter:
         return {
             "mode": self.mode, "backend": self.s.audio_backend, "priority": self.s.audio_priority,
             "microphone": self.source, "speaker": self.sink,
+            "volume": min(max(int(self.s.audio_output_volume), 0), 100),
             "microphones": [f"{d['name']} ({d['kind']})" for d in self.sources],
             "speakers": [f"{d['name']} ({d['kind']})" for d in self.sinks],
         }

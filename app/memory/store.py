@@ -49,6 +49,17 @@ CREATE TABLE IF NOT EXISTS interactions(
 );
 CREATE INDEX IF NOT EXISTS idx_inter_person ON interactions(person_id, id);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS devices(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  driver TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  room TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  extra TEXT NOT NULL DEFAULT '{}',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at REAL NOT NULL
+);
 """
 
 
@@ -298,6 +309,48 @@ class MemoryStore:
     def people_with_interactions(self) -> list[int]:
         return [r["person_id"] for r in self._all("SELECT DISTINCT person_id FROM interactions WHERE person_id IS NOT NULL")]
 
+    # -- smart-home devices -----------------------------------------------------
+    def add_device(self, name: str, driver: str, kind: str, room: str = "",
+                   address: str = "", extra: str = "{}") -> int:
+        cur = self._run(
+            "INSERT INTO devices(name, driver, kind, room, address, extra, created_at) VALUES(?,?,?,?,?,?,?)",
+            (name.strip(), driver, kind, room.strip(), address.strip(), extra, time.time()))
+        return int(cur.lastrowid)
+
+    def list_devices(self, enabled_only: bool = False) -> list[dict]:
+        sql = "SELECT * FROM devices"
+        if enabled_only:
+            sql += " WHERE enabled=1"
+        return self._all(sql + " ORDER BY room COLLATE NOCASE, name COLLATE NOCASE")
+
+    def get_device(self, did: int) -> dict | None:
+        return self._one("SELECT * FROM devices WHERE id=?", (did,))
+
+    def find_device(self, driver: str, address: str) -> dict | None:
+        return self._one("SELECT * FROM devices WHERE driver=? AND address=?", (driver, address))
+
+    def update_device(self, did: int, name: str | None = None, room: str | None = None,
+                      enabled: bool | None = None, extra: str | None = None) -> bool:
+        sets, args = [], []
+        if name is not None:
+            sets.append("name=?")
+            args.append(name.strip())
+        if room is not None:
+            sets.append("room=?")
+            args.append(room.strip())
+        if enabled is not None:
+            sets.append("enabled=?")
+            args.append(1 if enabled else 0)
+        if extra is not None:
+            sets.append("extra=?")
+            args.append(extra)
+        if not sets:
+            return False
+        return self._run(f"UPDATE devices SET {', '.join(sets)} WHERE id=?", (*args, did)).rowcount > 0
+
+    def delete_device(self, did: int) -> bool:
+        return self._run("DELETE FROM devices WHERE id=?", (did,)).rowcount > 0
+
     # -- runtime settings -------------------------------------------------------
     def get_settings(self) -> dict[str, str]:
         return {r["key"]: r["value"] for r in self._all("SELECT key, value FROM settings")}
@@ -327,3 +380,25 @@ class MemoryStore:
         with self._lock:
             self._db.commit()
             self._db.execute("VACUUM")
+
+    def backup_bytes(self) -> bytes:
+        """A consistent snapshot of the database for Drive upload (works while running)."""
+        import sqlite3 as _sqlite3
+        import tempfile as _tempfile
+
+        with self._lock:
+            fd, path = _tempfile.mkstemp(prefix="sonku-backup-", suffix=".db")
+            try:
+                target = _sqlite3.connect(path)
+                try:
+                    self._db.backup(target)
+                finally:
+                    target.close()
+                with open(path, "rb") as f:
+                    return f.read()
+            finally:
+                os.close(fd)
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass

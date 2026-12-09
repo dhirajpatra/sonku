@@ -114,6 +114,65 @@ PHRASES: dict[str, dict[str, str]] = {
         "hi": ("नमस्ते, मैं सोनकू हूँ। आपके सवाल को समझने, सही जवाब खोजने और आपको व हमारी पिछली "
                "बातचीत को याद रखने में मुझे कुछ सेकंड लग सकते हैं। आपके धैर्य के लिए धन्यवाद।"),
     },
+    "home_working": {"en": "One moment, I'm looking for your devices.", "hi": "एक पल, मैं आपके उपकरण खोज रहा हूँ।"},
+    "home_found": {
+        "en": "I found {items}. I've saved them, so now you can say things like turn off the TV.",
+        "hi": "मुझे {items} मिले। मैंने इन्हें सहेज लिया है, अब आप कह सकते हैं टीवी बंद करो।",
+    },
+    "home_none": {
+        "en": "I couldn't find any Google TVs or speakers on the Wi-Fi. Make sure they're switched on and on the same network, then try again.",
+        "hi": "मुझे वाई-फ़ाई पर कोई गूगल टीवी या स्पीकर नहीं मिला। देखिए कि वे चालू हैं और उसी नेटवर्क पर हैं, फिर दोबारा कोशिश करें।",
+    },
+    "home_no_cast": {
+        "en": "Chromecast control isn't installed. Please ask the admin to install it from the Home tab.",
+        "hi": "क्रोमकास्ट नियंत्रण इंस्टॉल नहीं है। कृपया व्यवस्थापक से इसे इंस्टॉल करने को कहें।",
+    },
+    "home_hue_press": {
+        "en": "I found your Hue bridge. Please press the round button on top of it, then say done.",
+        "hi": "मुझे आपका ह्यू ब्रिज मिल गया। कृपया उसके ऊपर वाला गोल बटन दबाइए, फिर कहिए हो गया।",
+    },
+    "home_hue_none": {
+        "en": "I couldn't find a Hue bridge. Make sure it's plugged in, or type its address in the admin panel.",
+        "hi": "मुझे ह्यू ब्रिज नहीं मिला। देखिए कि वह लगा हुआ है, या व्यवस्थापक पैनल में उसका पता लिखिए।",
+    },
+    "home_hue_paired": {
+        "en": "Done. I connected {n} lights: {items}.",
+        "hi": "हो गया। मैंने {n} लाइटें जोड़ लीं: {items}।",
+    },
+    "home_hue_waiting": {
+        "en": "The button still isn't pressed. Press the round button on the bridge, then say done. Or say cancel.",
+        "hi": "बटन अभी भी नहीं दबा है। ब्रिज पर गोल बटन दबाइए, फिर कहिए हो गया। या रद्द कहिए।",
+    },
+    "home_hue_cancelled": {"en": "Okay, I won't connect the lights.", "hi": "ठीक है, मैं लाइटें नहीं जोड़ूँगा।"},
+    "home_unknown": {
+        "en": "I don't know a device called {name}. Say list my devices to hear them all.",
+        "hi": "मैं {name} नाम का कोई उपकरण नहीं जानता। सभी के नाम सुनने के लिए कहिए मेरे उपकरण बताओ।",
+    },
+    "home_no_devices": {
+        "en": "I don't know any smart devices yet. Say connect to Google Home to find them.",
+        "hi": "मैं अभी कोई स्मार्ट उपकरण नहीं जानता। उन्हें खोजने के लिए कहिए गूगल होम से जुड़ो।",
+    },
+    "home_no_media": {
+        "en": "There's no TV or speaker to play on. Say connect to Google Home first.",
+        "hi": "चलाने के लिए कोई टीवी या स्पीकर नहीं है। पहले कहिए गूगल होम से जुड़ो।",
+    },
+    "home_no_apps": {
+        "en": "I can't open apps by name yet. I can play a link, pause, stop, or change the volume.",
+        "hi": "मैं अभी नाम से ऐप नहीं खोल सकता। मैं लिंक चला सकता हूँ, रोक सकता हूँ, या आवाज़ बदल सकता हूँ।",
+    },
+    "home_announced": {"en": "Announced on {names}.", "hi": "{names} पर घोषणा कर दी।"},
+    "home_list": {"en": "Your devices: {items}.", "hi": "आपके उपकरण: {items}।"},
+    "home_help": {
+        "en": ("You can say turn on the bedroom light, set it to 50 percent, TV volume 30, "
+               "pause the TV, play a link on the TV, or announce dinner is ready."),
+        "hi": ("आप कह सकते हैं बेडरूम लाइट चालू करो, टीवी आवाज़ 30 करो, टीवी रोको, "
+               "या स्पीकर पर घोषणा करो।"),
+    },
+    "home_disabled": {
+        "en": "Smart home control is turned off. The admin can switch it on in Settings.",
+        "hi": "स्मार्ट होम नियंत्रण बंद है। व्यवस्थापक इसे सेटिंग्स में चालू कर सकते हैं।",
+    },
+    "home_error": {"en": "Sorry, that didn't work: {detail}", "hi": "माफ़ कीजिए, यह नहीं हुआ: {detail}"},
 }
 
 SETUP_POSES = ("setup_pose_straight", "setup_pose_left", "setup_pose_right")

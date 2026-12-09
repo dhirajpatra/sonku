@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -23,6 +24,7 @@ from app.core.phrases import join_names, phrase, phrase_lang, setup_pose_prompts
 from app.llm import prompts
 from app.llm.router import LLMUnavailable
 from app.search.tavily_client import TavilyError
+from app.smarthome.commands import parse_home_command
 from app.utils.lang import detect_lang, normalize_lang
 from app.utils.text import split_sentences
 
@@ -39,7 +41,7 @@ class Session:
     last_activity: float = field(default_factory=time.time)
     history: list = field(default_factory=list)  # [(role, text)]
     # chat | await_name | await_consent | await_photo_consent | await_name_final | setup_name | setup_more
-    #      | await_replace_offer | await_replace_name | await_replace_pin
+    #      | await_replace_offer | await_replace_name | await_replace_pin | await_hue_link
     stage: str = "chat"
     pending_name: str | None = None
     pending_pid: int | None = None  # family member whose saved face is about to be replaced
@@ -457,6 +459,8 @@ class Orchestrator(threading.Thread):
                 return self._stage_replace_name(sess, text, lang)
             if sess.stage == "await_replace_pin":
                 return self._stage_replace_pin(sess, text, lang)
+            if sess.stage == "await_hue_link":
+                return self._stage_hue_link(sess, text, lang)
             if intents.is_forget(text):
                 return self._forget(sess, lang)
             if intents.is_goodbye(text):
@@ -465,6 +469,10 @@ class Orchestrator(threading.Thread):
                 return None
             if intents.is_setup_family(text):
                 return self._setup_start(sess, lang)
+            home_reply = self._try_home(sess, text, lang, stt_ms)
+            if home_reply is not None:
+                sess.last_activity = time.time()
+                return home_reply
             reply = self._chat(sess, text, lang, stt_ms=stt_ms)
             if sess.person_id is None and not sess.intro_offered and self._unknown_in_view():
                 sess.intro_offered = True
@@ -720,6 +728,85 @@ class Orchestrator(threading.Thread):
         else:
             self._say(phrase("forgot_none", phrase_lang("forgot_none", lang)), lang)
         self._end_session("forgotten")
+
+    # -- smart home: instant local commands, no LLM --------------------------------
+    def _try_home(self, sess: Session, text: str, lang: str, stt_ms: int = 0) -> str | None:
+        """Run a smart-home command. None = not a command (or declined), talk to the LLM."""
+        cmd = parse_home_command(text)
+        if cmd is None:
+            return None
+        if not self.s.home_enabled:
+            reply = phrase("home_disabled", phrase_lang("home_disabled", lang))
+            self._say(reply, lang)
+            return reply
+        t0 = time.time()
+        if cmd.kind == "hue":
+            return self._hue_start(sess, lang, t0, text)
+        if cmd.kind == "scan":
+            self._say(phrase("home_working", phrase_lang("home_working", lang)), lang)
+        try:
+            reply = self.rt.home.execute(cmd, lang)
+        except Exception as exc:
+            log.exception("home command failed")
+            reply = phrase("home_error", phrase_lang("home_error", lang), detail=exc)
+        if reply is None:
+            return None
+        self._say(reply, lang)
+        total = int((time.time() - t0) * 1000)
+        self.metrics = {"stt_ms": stt_ms, "total_ms": total, "backend": "home",
+                        "vision": False, "search_used": False, "semantic_hit": False}
+        sess.history += [("user", text), ("assistant", reply)]
+        limit = self.s.history_turns * 2
+        if len(sess.history) > limit:
+            del sess.history[: limit // 2]
+        self.rt.store.add_interaction(sess.person_id, lang, text, reply, "home", total, False)
+        self._last_robot_speech = time.time()
+        self.state = "listening" if self.session else "idle"
+        return reply
+
+    def _hue_start(self, sess: Session, lang: str, t0: float, text: str) -> str:
+        reply, needs_button = self.rt.home.hue_quick(lang)
+        if needs_button:
+            sess.name_attempts = 0
+            self._set_stage(sess, "await_hue_link")
+            reply = phrase("home_hue_press", phrase_lang("home_hue_press", lang))
+        self._say(reply, lang)
+        total = int((time.time() - t0) * 1000)
+        self.rt.store.add_interaction(sess.person_id, lang, text, reply, "home", total, False)
+        return reply
+
+    def _stage_hue_link(self, sess: Session, text: str, lang: str) -> None:
+        if intents.is_no(text) or intents.is_stop(text):
+            sess.stage = "chat"
+            self.rt.home.pending_hue_ip = ""
+            self._say(phrase("home_hue_cancelled", phrase_lang("home_hue_cancelled", lang)), lang)
+            return None
+        if intents.is_yes(text) or re.search(r"\b(done|pressed|did it|ready)\b", text, re.I):
+            reply, paired = self.rt.home.hue_button_done(lang)
+            if paired:
+                sess.stage = "chat"
+            self._say(reply, lang)
+            return None
+        sess.name_attempts += 1
+        if sess.name_attempts >= 3:
+            sess.stage = "chat"
+            self.rt.home.pending_hue_ip = ""
+            self._say(phrase("home_hue_cancelled", phrase_lang("home_hue_cancelled", lang)), lang)
+        else:
+            self._say(phrase("home_hue_waiting", phrase_lang("home_hue_waiting", lang)), lang)
+        return None
+
+    def run_home_text(self, text: str, lang: str = "en") -> dict | None:
+        """One home command with no session (Google-side webhook). None = not a command."""
+        if not self.s.home_enabled:
+            return None
+        with self._turn_lock:
+            try:
+                reply = self.rt.home.handle_text(text, lang)
+            except Exception as exc:
+                log.exception("home webhook command failed")
+                reply = phrase("home_error", "en", detail=exc)
+        return {"reply": reply, "command": True} if reply is not None else None
 
     # --------------------------------------------------------------------- chat
     def _speech_ready(self) -> bool:

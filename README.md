@@ -22,6 +22,8 @@ mic ─► VAD ─► speech-to-text ─► orchestrator ◄──────�
 | `app/audio/` | microphone + VAD, speech-to-text backends, gTTS speech |
 | `app/llm/` | Meta client, Ollama client, router with fallback, decision helper |
 | `app/memory/store.py` | SQLite storage |
+| `app/cloud/gdrive.py` | optional Google Drive backup (OAuth + upload, `requests` only) |
+| `app/smarthome/` | Cast TVs/speakers + Hue lights: voice commands, admin Home tab, Google-side webhook |
 | `app/web/` | admin API (`server.py`) and page (`static/index.html`) |
 | `scripts/` | `download_models.py`, `diagnose.py`, `check_install.py`, `bluetooth_audio.sh` (Bluetooth mic/speaker setup), `install_mithi.sh` (optional local TTS) |
 | `systemd/sonku.service` | service template |
@@ -90,6 +92,40 @@ This runs the four manual steps for you:
   script both do this) and keep `Environment=XDG_RUNTIME_DIR=/run/user/<uid>` (`id -u`) in `sonku.service` (the template does this).
 - No sound server? Set `AUDIO_BACKEND=alsa` and use `AUDIO_INPUT_MATCH` / `AUDIO_OUTPUT_DEVICE`.
 - `AUDIO_OUTPUT_VOLUME` (100) scales Sonku's voice up/down; also adjustable live in Settings.
+
+## Admin panel quick options and Google Drive backup (optional)
+The dashboard has the primary controls in one place: a **Sound** slider (speaker volume 0-100%
+with a test button), **Quick options** (LLM backend, greetings, web search, proactive chat,
+reply length) and a **Google Drive** summary with a one-click backup. The **Cloud** tab holds
+the full Drive flow, and **Settings** holds every live option including the Drive folder name
+and automatic backups. Nothing here needs a restart.
+Each backup uploads three files into the Drive folder (default `Sonku`): a database snapshot
+(`sonku-<date>.db`), `people-<date>.json` and `conversations-<date>.json`. Only face templates
+(numbers, never photos) are inside, and Sonku uses the narrow `drive.file` scope, so it can
+only see files it uploaded itself. Tokens live in `data/gdrive_token.json` (mode 600).
+To connect (once):
+1. In [Google Cloud Console](https://console.cloud.google.com): enable the Drive API, create an
+   OAuth client (Web application), and add `http://<pi-ip>:8000/api/gdrive/callback` as an
+   authorized redirect URI.
+2. In the Cloud tab: paste the Client ID + secret and save, then open the Google sign-in link
+   and approve. (For a "Desktop app" client, paste the code Google shows instead.)
+3. Press **Backup now**. Turn on automatic backups in Settings if you want a fresh upload
+   every `GDRIVE_BACKUP_INTERVAL_HOURS` (24 h). Disconnect any time; online files stay.
+
+## Google Home + smart devices
+Talk to Sonku and it controls the room — no cloud account needed, everything runs over your Wi-Fi:
+Chromecasts, Google TVs and Nest speakers (`pip install pychromecast`, in `requirements.txt`) plus
+Philips Hue lights (no extra package). Just say **"connect to Google Home"**: Sonku scans, saves what
+it finds, and tells you. For lights say **"pair my lights"**, press the round button on the Hue bridge,
+say **"done"**. The admin panel's **Home** tab does the same with buttons, per-device controls
+(on/off, brightness, volume, play-a-link, announce) and renaming.
+Example voice commands: "turn on the bedroom light", "set it to 50 percent", "turn off everything",
+"TV volume 30", "pause the TV", "play https://…/radio.mp3 on the kitchen speaker",
+"announce dinner is ready". "Open YouTube/Netflix by name" is not supported yet — play direct links.
+The other direction — talking to a Google speaker and reaching Sonku ("Hey Google, ask Sonku …") —
+needs a bridge, because Google routines can't call Sonku directly. The Home tab shows a webhook
+(`POST /api/home/hook`, bearer token) plus a Home Assistant example: device commands run instantly,
+anything else is answered by Sonku's brain. Keep it on your LAN; do not expose it to the internet.
 
 ## Behaving like a family member
 - **Everyone in view.** Every face (up to `FACE_MAX_PEOPLE`, 6) is recognised each time, not just the biggest. Several known people arriving

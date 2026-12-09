@@ -11,6 +11,7 @@ from app.audio.devices import AudioRouter
 from app.audio.recorder import Recorder
 from app.audio.stt import STT
 from app.audio.tts import TTS
+from app.cloud.gdrive import GoogleDrive
 from app.config import Settings
 from app.core.maintenance import Maintenance
 from app.core.orchestrator import Orchestrator
@@ -20,6 +21,7 @@ from app.llm.router import LLMRouter
 from app.logging_setup import RING
 from app.memory.cache import PersonCache
 from app.memory.store import MemoryStore
+from app.smarthome.manager import HomeManager
 from app.search.cache import CacheBackend
 from app.search.semantic import SemanticCache
 from app.search.tavily_client import InternetSearch
@@ -43,7 +45,9 @@ class Runtime:
         self.router = LLMRouter(s)
         self.decision = Decision(s, self.router.ollama)
         self.audio = AudioRouter(s)
+        self.drive = GoogleDrive(s)
         self.stt = STT(s)
+        self.home = HomeManager(s, self.store)
         self.tts: TTS | None = None
         self.recorder: Recorder | None = None
         self.camera: Camera | None = None
@@ -154,6 +158,8 @@ class Runtime:
             "cache": self.cache.stats(),
             "search": self.internet.status(),
             "semantic": self.semantic.stats(),
+            "gdrive": self.drive.status(),
+            "home": self.home.status(),
             "memory_alert": self.maint.alert,
             "log_errors": sum(1 for r in RING.buf if r["level"] in ("ERROR", "CRITICAL")),
         }

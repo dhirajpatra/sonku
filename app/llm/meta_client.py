@@ -28,6 +28,10 @@ class MetaClient:
         self._structured_ok = True
         self.totals = {"calls": 0, "empty": 0, "truncated": 0, "input": 0, "cached": 0, "output": 0, "reasoning": 0}
 
+    @property
+    def configured(self) -> bool:
+        return bool(self.s.meta_api_key) and not self.s.meta_api_key.startswith("your_")
+
     @staticmethod
     def flat_prompt(system: str, history: list[tuple[str, str]], user_text: str) -> str:
         """Most stable text first (rules, person notes), then the append-only history, then the
