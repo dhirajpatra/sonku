@@ -172,6 +172,30 @@ PHRASES: dict[str, dict[str, str]] = {
         "en": "Smart home control is turned off. The admin can switch it on in Settings.",
         "hi": "स्मार्ट होम नियंत्रण बंद है। व्यवस्थापक इसे सेटिंग्स में चालू कर सकते हैं।",
     },
+    "home_matter_help": {
+        "en": ("To add a Matter device, open it in the Google Home app, share it to get an 11-digit code, "
+               "then read the code to me or type it in the Home tab."),
+        "hi": ("मैटर उपकरण जोड़ने के लिए, गूगल होम ऐप में उसे खोलिए, साझा करके 11 अंकों का कोड लीजिए, "
+               "फिर वह कोड मुझे सुनाइए या होम टैब में लिखिए।"),
+    },
+    "home_matter_paired": {
+        "en": "Connected {items}. You can control them by name now.",
+        "hi": "{items} जुड़ गए। अब आप इन्हें नाम से चला सकते हैं।",
+    },
+    "home_bridge_help": {
+        "en": ("To add me to Google Home, open the app, tap Add, then Matter device, "
+               "and scan the QR code in the Home tab. My speaker volume and on-off switch will appear there."),
+        "hi": ("मुझे गूगल होम में जोड़ने के लिए, ऐप खोलिए, जोड़ें दबाइए, फिर मैटर उपकरण चुनिए, "
+               "और होम टैब में दिया क्यूआर कोड स्कैन कीजिए।"),
+    },
+    "home_bridge_down": {
+        "en": "My Google Home bridge isn't running. Please ask the admin to start it from the setup guide.",
+        "hi": "मेरा गूगल होम ब्रिज नहीं चल रहा। कृपया व्यवस्थापक से इसे चालू करने को कहें।",
+    },
+    "home_bridge_paired": {
+        "en": "I'm already in your Google Home app. You can change my volume or switch me off from there.",
+        "hi": "मैं पहले से आपके गूगल होम ऐप में हूँ। आप वहाँ से मेरी आवाज़ बदल सकते हैं या मुझे बंद कर सकते हैं।",
+    },
     "home_error": {"en": "Sorry, that didn't work: {detail}", "hi": "माफ़ कीजिए, यह नहीं हुआ: {detail}"},
 }
 

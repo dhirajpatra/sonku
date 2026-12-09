@@ -213,6 +213,7 @@ class Settings:
     cast_discovery_sec: int
     hue_bridge_ip: str
     matter_server_url: str
+    matter_bridge_url: str
     # web / misc
     web_host: str
     web_port: int
@@ -349,6 +350,7 @@ class Settings:
             cast_discovery_sec=_i("CAST_DISCOVERY_SEC", 5),
             hue_bridge_ip=_s("HUE_BRIDGE_IP"),
             matter_server_url=_s("MATTER_SERVER_URL", "ws://localhost:5580/ws"),
+            matter_bridge_url=_s("MATTER_BRIDGE_URL", "http://127.0.0.1:5542"),
             web_host=_s("WEB_HOST", "0.0.0.0"),
             web_port=_i("WEB_PORT", 8000),
             admin_user=_s("ADMIN_USER", "admin"),

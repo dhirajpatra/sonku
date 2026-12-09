@@ -1,0 +1,5 @@
+node_modules/
+matter-storage/
+pairing.json
+pairing.png
+npm-debug.log*

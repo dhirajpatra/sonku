@@ -162,6 +162,18 @@
       <div class="row" style="margin-top:12px"><input type="text" id="hue-ip" placeholder="Bridge IP (empty = auto-find)" style="flex:1;min-width:200px" autocomplete="off"><button class="btn" id="btn-hue-pair">Pair bridge</button></div>
       <p class="muted">Press the round button on the bridge, then press Pair. By voice: say "pair my lights", press, say "done".</p>
     </div>
+    <div class="card"><h2>Sonku in the Google Home app</h2>
+      <p class="muted">The Matter bridge makes Sonku itself appear in the app as a speaker (volume) and a switch (pause/resume). On the phone: Google Home → + Add → Matter device → scan below. Needs Node.js 20+ and the bridge running (see README).</p>
+      <div class="row"><img id="bridge-qr" alt="Matter pairing QR code" style="width:180px;height:180px;border:1px solid var(--line);border-radius:6px;background:#fff;display:none"><dl id="bridge-status" style="flex:1"></dl></div>
+      <div class="row" style="margin-top:12px"><button class="btn quiet" id="btn-bridge-refresh">Refresh</button></div>
+    </div>
+    <div class="card"><h2>Matter (Google Home fabric)</h2>
+      <p class="muted">Add Matter lights and plugs with an 11-digit share code from the Google Home app: open the device there, share it, paste the code. Needs the Matter Server running (see README) and the <code>python-matter-server</code> package.</p>
+      <dl id="matter-status"></dl>
+      <div class="row" style="margin-top:12px"><input type="text" id="matter-server" placeholder="ws://localhost:5580/ws" style="flex:1;min-width:200px" autocomplete="off"><button class="btn quiet" id="btn-matter-server">Save server</button></div>
+      <div class="row" style="margin-top:12px"><input type="text" id="matter-code" placeholder="11-digit share code" style="flex:1;min-width:200px" autocomplete="off"><button class="btn" id="btn-matter-pair">Pair device</button></div>
+      <div class="scroll" style="margin-top:12px"><table id="matter-table"></table></div>
+    </div>
     <div class="card"><h2>Devices</h2><div class="scroll"><table id="home-table"></table></div></div>
     <div class="card"><h2>Announce on speakers</h2>
       <div class="row"><input type="text" id="ann-text" placeholder="Dinner is ready" style="flex:2;min-width:200px"><input type="text" id="ann-target" placeholder="speaker (empty = all)" style="flex:1;min-width:160px"><button class="btn" id="btn-ann">Announce</button></div>
@@ -268,7 +280,9 @@ async function refresh() {
       ["Control", h.enabled ? "on" : "off", h.enabled ? "ok" : "warn"],
       ["Devices", String(h.devices ?? 0)],
       ["Chromecast", h.cast_available ? "installed" : "not installed", h.cast_available ? "ok" : "warn"],
-      ["Hue", h.hue && h.hue.paired ? ("paired (" + h.hue.bridge_ip + ")") : "not paired"]]);
+      ["Hue", h.hue && h.hue.paired ? ("paired (" + h.hue.bridge_ip + ")") : "not paired"],
+      ["Matter", h.matter && h.matter.connected ? (h.matter.devices + " device(s)") : "not connected"],
+      ["In Google Home app", "open the Home tab to pair"]]);
     const l = s.llm;
     fill("llm", [["Mode", l.configured_backend], ["Last answered by", l.last_backend],
       ["Meta key", l.meta_key_set ? "set" : "missing", l.meta_key_set ? "ok" : "warn"],
@@ -372,6 +386,32 @@ async function loadHome() {
     ["Announce volume", st.announce_volume + "% (see Settings)"]]);
   fill("hue-status", [
     ["Bridge", st.hue.paired ? st.hue.bridge_ip : "not paired yet", st.hue.paired ? "ok" : "warn"]]);
+  try {
+    const mst = await api("/home/matter");
+    fill("matter-status", [
+      ["Library", mst.available ? "installed" : "missing — pip install python-matter-server", mst.available ? "ok" : "bad"],
+      ["Server", (mst.connected ? "connected (" : "not connected (") + mst.server_url + ")", mst.connected ? "ok" : "warn"],
+      ["Nodes", String(mst.nodes.length)]]);
+    if (!$("matter-server").value) $("matter-server").value = mst.server_url;
+    const mt = $("matter-table");
+    mt.replaceChildren(el("tr", {}, ...["Node", "Endpoints", "Online"].map((h) => el("th", {}, h))));
+    if (!mst.nodes.length) mt.append(el("tr", {}, el("td", { colspan: 3, class: "muted" }, mst.error || "No Matter nodes yet. Pair one with a share code above.")));
+    for (const n of mst.nodes) mt.append(el("tr", {}, el("td", {}, n.name + " (#" + n.node_id + ")"),
+      el("td", {}, n.endpoints.map((e) => e.id + ":" + e.kind).join(", ") || "–"), el("td", {}, n.available ? "yes" : "no")));
+  } catch (e) { fill("matter-status", [["Matter", "error: " + e.message, "bad"]]); }
+  { // bridge card (inline: refreshed with the rest of the Home tab)
+    let bst;
+    try { bst = await api("/home/bridge"); } catch (e) { fill("bridge-status", [["Bridge", "error: " + e.message, "bad"]]); }
+    if (bst) {
+      fill("bridge-status", [
+        ["Bridge", bst.running ? "running" : "not running — start matter-bridge (see README)", bst.running ? "ok" : "bad"],
+        ["Bluetooth pairing", bst.ble ? "on" : "off (IP codes only)", bst.ble ? "ok" : "warn"],
+        ["Google Home", bst.commissioned ? ("added (" + bst.fabrics + " fabric(s))") : "not added yet — scan the code", bst.commissioned ? "ok" : "warn"],
+        ["Manual code", bst.manualDisplay || "–"]]);
+      $("bridge-qr").src = "/api/home/bridge/qr?t=" + Date.now();
+      $("bridge-qr").style.display = bst.qr ? "" : "none";
+    }
+  }
   const rows = await api("/home/devices"), t = $("home-table");
   t.replaceChildren(el("tr", {}, ...["Name", "Room", "Type", "Control", ""].map((h) => el("th", {}, h))));
   if (!rows.length) t.append(el("tr", {}, el("td", { colspan: 5, class: "muted" }, "Nothing yet. Scan for Google devices above, pair Hue, or add one by hand.")));
@@ -428,6 +468,9 @@ $("btn-goto-home").onclick = () => show("home");
 $("btn-scan").onclick = () => act(async () => { toast("Scanning your Wi-Fi…"); const r = await api("/home/scan", "POST"); loadHome(); refresh(); toast(r.found.length ? ("Found: " + r.found.join(", ") + (r.added.length ? " (" + r.added.length + " new)" : "")) : "No Google devices found"); });
 $("btn-home-refresh").onclick = () => loadHome();
 $("btn-hue-pair").onclick = () => act(async () => { const r = await api("/home/hue/pair", "POST", { bridge_ip: $("hue-ip").value.trim() }); if (r.need_button) { $("hue-ip").value = r.bridge_ip; toast("Press the round button on the bridge, then press Pair again"); } else { loadHome(); refresh(); toast("Paired " + r.lights.length + " lights"); } });
+$("btn-bridge-refresh").onclick = () => loadHome();
+$("btn-matter-server").onclick = () => act(async () => { await api("/home/matter/server", "POST", { url: $("matter-server").value.trim() }); loadHome(); }, "Server saved");
+$("btn-matter-pair").onclick = () => act(async () => { const c = $("matter-code").value.trim(); if (!c) throw new Error("Paste the share code first"); toast("Pairing — this can take a minute…"); const r = await api("/home/matter/pair", "POST", { code: c }); $("matter-code").value = ""; loadHome(); refresh(); toast("Connected: " + r.devices.join(", ")); });
 $("btn-ann").onclick = () => act(async () => { const t = $("ann-text").value.trim(); if (!t) throw new Error("Type the announcement first"); const r = await api("/home/announce", "POST", { text: t, target: $("ann-target").value.trim() }); $("ann-text").value = ""; toast(r.result); });
 $("btn-dev-add").onclick = () => act(async () => { const n = $("dev-name").value.trim(); if (!n) throw new Error("Give the device a name first"); await api("/home/devices", "POST", { name: n, room: $("dev-room").value.trim(), driver: $("dev-driver").value, kind: $("dev-kind").value, address: $("dev-addr").value.trim() }); $("dev-name").value = ""; $("dev-addr").value = ""; loadHome(); refresh(); toast("Added " + n); });
 $("btn-hook-show").onclick = () => act(async () => { const r = await api("/home/token"); hookToken = r.token; loadHome(); toast("Token loaded into the example below"); });

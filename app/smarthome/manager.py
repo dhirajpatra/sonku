@@ -195,6 +195,40 @@ class HomeManager:
         log.info("Matter paired node %s: %s", summary["node_id"], ", ".join(names))
         return {"node_id": summary["node_id"], "devices": names}
 
+    # -- Matter bridge (Sonku itself, visible in the Google Home app) --------------
+    def bridge_status(self) -> dict:
+        """Live state from the bridge sidecar; falls back to its pairing.json when down."""
+        base = {"running": False, "ble": False, "commissioned": False, "fabrics": 0,
+                "manual": "", "manualDisplay": "", "qr": "", "port": 5541}
+        try:
+            import requests as _requests
+
+            r = _requests.get(self.s.matter_bridge_url.rstrip("/") + "/", timeout=2.5)
+            if r.status_code == 200:
+                base.update({k: r.json().get(k, base[k]) for k in base})
+                base["running"] = True
+                return base
+        except Exception:
+            pass
+        try:
+            raw = json.loads(self.bridge_pairing_path().read_text())
+            for k in ("manual", "manualDisplay", "qr", "ble", "port"):
+                base[k] = raw.get(k, base[k])
+        except (OSError, ValueError):
+            pass
+        return base
+
+    def _bridge_dir(self):
+        from pathlib import Path as _Path
+
+        return _Path(__file__).resolve().parent.parent.parent / "matter-bridge"
+
+    def bridge_pairing_path(self):
+        return self._bridge_dir() / "pairing.json"
+
+    def bridge_qr_path(self):
+        return self._bridge_dir() / "pairing.png"
+
     # -- status -----------------------------------------------------------------
     def status(self) -> dict:
         devices = self.store.list_devices()
@@ -360,7 +394,31 @@ class HomeManager:
             return self._hue_control(d, action, value)
         if d["driver"] == "cast":
             return self._cast_control(d, action, value)
+        if d["driver"] == "matter":
+            return self._matter_control(d, action, value)
         raise HomeError(f"no driver for {d['name']}")
+
+    def _matter_control(self, d: dict, action: str, value) -> str:
+        try:
+            node_id, endpoint = (int(x) for x in d["address"].split(":"))
+        except (ValueError, AttributeError):
+            raise HomeError(f"{d['name']} has a bad Matter address")
+        mm = self._mm()
+        if action == "on":
+            mm.set_onoff(node_id, endpoint, True)
+        elif action == "off":
+            mm.set_onoff(node_id, endpoint, False)
+        elif action == "toggle":
+            mm.toggle(node_id, endpoint)
+            return f"{d['name']} toggled"
+        elif action == "brightness":
+            if d["kind"] != "light":
+                raise HomeError(f"{d['name']} cannot be dimmed")
+            mm.set_brightness(node_id, endpoint, int(value))
+            return f"{d['name']} brightness {value}%"
+        else:
+            raise HomeError(f"{d['name']} cannot do '{action}'")
+        return f"{d['name']} {action}"
 
     def _hue_control(self, d: dict, action: str, value) -> str:
         bridge = self.hue_bridge((json.loads(d["extra"] or "{}") or {}).get("bridge_ip", ""))
@@ -465,6 +523,24 @@ class HomeManager:
             reply, needs_button = self.hue_quick(lang)
             return reply or phrase("home_hue_press", phrase_lang("home_hue_press", lang))
 
+        if cmd.kind == "bridge":
+            st = self.bridge_status()
+            if not st["running"]:
+                return phrase("home_bridge_down", phrase_lang("home_bridge_down", lang))
+            if st["commissioned"]:
+                return phrase("home_bridge_paired", phrase_lang("home_bridge_paired", lang))
+            return phrase("home_bridge_help", phrase_lang("home_bridge_help", lang))
+
+        if cmd.kind == "matter":
+            if not cmd.value:
+                return phrase("home_matter_help", phrase_lang("home_matter_help", lang))
+            try:
+                out = self.pair_matter(str(cmd.value))
+            except HomeError as exc:
+                return self._friendly(exc, "", plang)
+            return phrase("home_matter_paired", phrase_lang("home_matter_paired", lang),
+                          items=join_names(out["devices"], lang))
+
         if cmd.kind == "list":
             if not devices:
                 return phrase("home_no_devices", plang)
@@ -566,6 +642,12 @@ class HomeManager:
             bridge = self.hue_bridge((json.loads(d["extra"] or "{}") or {}).get("bridge_ip", ""))
             if bridge and bridge.username:
                 return bridge.lights().get(d["address"], {}).get("bri", 100)
+        if d["driver"] == "matter":
+            try:
+                node_id, endpoint = (int(x) for x in d["address"].split(":"))
+                return self._mm().state(node_id, endpoint).get("bri", 100)
+            except HomeError:
+                pass
         return 100
 
     def _friendly(self, exc: HomeError, target: str, lang: str) -> str:

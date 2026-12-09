@@ -1,0 +1,21 @@
+{
+  "name": "sonku-matter-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Exposes Sonku itself as Matter devices (Speaker + Robot plug) so the Google Home app can pair and control it.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "start": "node bridge.mjs --storage-path ./matter-storage",
+    "check": "node bridge.mjs --check",
+    "test": "node --test selftest.mjs"
+  },
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@matter/main": "^0.18.1",
+    "@matter/nodejs-ble": "^0.18.1",
+    "qrcode": "^1.5.4"
+  }
+}

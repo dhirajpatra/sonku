@@ -467,12 +467,12 @@ class Orchestrator(threading.Thread):
                 self._say(phrase("bye", phrase_lang("bye", lang)), lang)
                 self._end_session("goodbye")
                 return None
-            if intents.is_setup_family(text):
-                return self._setup_start(sess, lang)
             home_reply = self._try_home(sess, text, lang, stt_ms)
             if home_reply is not None:
                 sess.last_activity = time.time()
                 return home_reply
+            if intents.is_setup_family(text):
+                return self._setup_start(sess, lang)
             reply = self._chat(sess, text, lang, stt_ms=stt_ms)
             if sess.person_id is None and not sess.intro_offered and self._unknown_in_view():
                 sess.intro_offered = True

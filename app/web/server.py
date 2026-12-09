@@ -80,7 +80,7 @@ class DriveExchangeBody(BaseModel):
 
 class DeviceBody(BaseModel):
     name: str = Field(min_length=1, max_length=60)
-    driver: str = Field(pattern="^(cast|hue)$")
+    driver: str = Field(pattern="^(cast|hue|matter)$")
     kind: str = Field(pattern="^(light|tv|speaker|switch)$")
     room: str = Field(default="", max_length=60)
     address: str = Field(default="", max_length=200)
@@ -110,6 +110,14 @@ class HuePairBody(BaseModel):
 class HookBody(BaseModel):
     text: str = Field(min_length=1, max_length=500)
     lang: str = Field(default="en", max_length=8)
+
+
+class MatterServerBody(BaseModel):
+    url: str = Field(default="", max_length=200)
+
+
+class MatterPairBody(BaseModel):
+    code: str = Field(min_length=1, max_length=200)
 
 
 def create_app(rt: Runtime) -> FastAPI:
@@ -440,6 +448,46 @@ def create_app(rt: Runtime) -> FastAPI:
             return {"need_button": True, "bridge_ip": ip}
         except HomeError as exc:
             raise HTTPException(422, str(exc))
+
+    @api.get("/home/matter")
+    def home_matter() -> dict:
+        """Matter fabric view. Never 500s: a down server shows as disconnected with a hint."""
+        out = {"available": rt.home.matter_available(), "server_url": rt.home.matter_url(),
+               "connected": False, "nodes": [], "error": ""}
+        if not out["available"]:
+            out["error"] = "python-matter-server is not installed (pip install python-matter-server)"
+            return out
+        try:
+            out["nodes"] = rt.home.matter_nodes()
+            out["connected"] = True
+        except HomeError as exc:
+            out["error"] = str(exc)
+        return out
+
+    @api.post("/home/matter/server")
+    def home_matter_server(body: MatterServerBody) -> dict:
+        try:
+            return {"server_url": rt.home.save_matter_server(body.url)}
+        except HomeError as exc:
+            raise HTTPException(422, str(exc))
+
+    @api.post("/home/matter/pair")
+    def home_matter_pair(body: MatterPairBody) -> dict:
+        try:
+            return rt.home.pair_matter(body.code)
+        except HomeError as exc:
+            raise HTTPException(422, str(exc))
+
+    @api.get("/home/bridge")
+    def home_bridge() -> dict:
+        return rt.home.bridge_status()
+
+    @api.get("/home/bridge/qr")
+    def home_bridge_qr() -> FileResponse:
+        path = rt.home.bridge_qr_path()
+        if not path.exists():
+            raise HTTPException(404, "No pairing QR yet. Start the bridge once to create it.")
+        return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @api.get("/home/token")
     def home_token() -> dict:

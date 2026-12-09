@@ -23,7 +23,8 @@ mic ─► VAD ─► speech-to-text ─► orchestrator ◄──────�
 | `app/llm/` | Meta client, Ollama client, router with fallback, decision helper |
 | `app/memory/store.py` | SQLite storage |
 | `app/cloud/gdrive.py` | optional Google Drive backup (OAuth + upload, `requests` only) |
-| `app/smarthome/` | Cast TVs/speakers + Hue lights: voice commands, admin Home tab, Google-side webhook |
+| `app/smarthome/` | Cast TVs/speakers + Hue + Matter: voice commands, admin Home tab, Google-side webhook |
+| `matter-bridge/` | Node.js sidecar: Sonku itself as Matter Speaker + Robot switch (BLE pairing, Google Home app) |
 | `app/web/` | admin API (`server.py`) and page (`static/index.html`) |
 | `scripts/` | `download_models.py`, `diagnose.py`, `check_install.py`, `bluetooth_audio.sh` (Bluetooth mic/speaker setup), `install_mithi.sh` (optional local TTS) |
 | `systemd/sonku.service` | service template |
@@ -126,6 +127,40 @@ The other direction — talking to a Google speaker and reaching Sonku ("Hey Goo
 needs a bridge, because Google routines can't call Sonku directly. The Home tab shows a webhook
 (`POST /api/home/hook`, bearer token) plus a Home Assistant example: device commands run instantly,
 anything else is answered by Sonku's brain. Keep it on your LAN; do not expose it to the internet.
+### Matter devices (lights, plugs, switches)
+Sonku is a Matter controller, so devices carrying the Works with Google Home badge can join it:
+1. Start the Matter Server once on the Pi (needs Docker and IPv6 on your LAN):
+   `docker run -d --name matter-server --restart=unless-stopped --network=host ghcr.io/home-assistant-libs/python-matter-server:stable`,
+   and `pip install python-matter-server` in the venv.
+2. Commission the device with the Google Home app on your phone first (this is the step that uses
+   Bluetooth: BLE carries the pairing session and Wi-Fi credentials, then drops away — verified
+   against the Matter spec: everyday control runs over IPv6 on Wi-Fi/Thread, never over BLE).
+3. In the Google Home app open the device → share/link to another app → copy the 11-digit code.
+4. Paste it in the Home tab's Matter card (or read it to Sonku: "pair matter …"). The device stays
+   in Google Home *and* joins Sonku (standard Matter multi-admin), and Sonku drives it locally.
+Supported device kinds are listed at the [Matter supported devices](https://developers.home.google.com/matter/supported-devices)
+page; Sonku currently controls the light/plug/switch kinds (on/off, brightness).
+### Sonku itself in the Google Home app (bridge sidecar)
+The `matter-bridge/` sidecar (Node.js + matter.js) exposes Sonku as two Matter devices, so the phone app
+can pair over Bluetooth and control Sonku over Wi-Fi with no cloud account:
+**Sonku Speaker** (volume slider = Sonku's voice volume, mute = pause listening) and **Sonku Robot**
+(on/off = resume/pause listening). State syncs both ways every 10 s. Just say "pair with Google Home"
+(or "show me the pairing code") and Sonku explains the phone flow; the Home tab shows the live QR + code.
+Setup (once, on the Pi):
+1. Node.js 20+ and BLE build tools: `curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -`,
+   `sudo apt install -y nodejs build-essential`, then allow Bluetooth access:
+   `sudo setcap 'cap_net_raw,cap_net_admin+eip' $(readlink -f $(which node))`.
+2. `cd matter-bridge && npm install && npm run check` — validates the setup and prints the pairing code.
+3. From the repo root, install the service (then set `SONKU_PASS` to match `ADMIN_PASSWORD` in `.env`):
+   `sed -e "s#@USER@#$USER#g" -e "s#@APP_DIR@#$PWD#g" systemd/matter-bridge.service | sudo tee /etc/systemd/system/matter-bridge.service`,
+   `sudo systemctl daemon-reload && sudo systemctl enable --now matter-bridge`.
+4. Phone (same Wi-Fi, Bluetooth on): Google Home → **+ Add → Matter device** → scan the QR in the Home tab
+   (or type the manual code). The speaker and switch appear as Sonku Speaker / Sonku Robot.
+Notes: the bridge uses Matter's test vendor ID — fine for personal use, but the Works with Google Home
+badge needs CSA certification. Pairing codes persist across restarts (no re-pair); wipe with
+`node bridge.mjs --storage-clear` (also forgets fabrics). Without a Bluetooth adapter the bridge still
+runs: pair with the manual code over the LAN. It uses port 5541 (the Matter *controller* server uses
+5540) and needs IPv6 on the LAN, like all Matter.
 
 ## Behaving like a family member
 - **Everyone in view.** Every face (up to `FACE_MAX_PEOPLE`, 6) is recognised each time, not just the biggest. Several known people arriving
@@ -187,6 +222,9 @@ For people far from the camera use `CAMERA_WIDTH=1280`, `CAMERA_HEIGHT=720`: fac
 - **Meta model.** `META_MODEL=muse-spark-1.3-contributor` is the same model as `muse-spark-1.3` at a deep discount, but Meta may
   train on prompts, replies and camera frames. Use `muse-spark-1.3` if that is not acceptable. `muse-wonder-1.0` is Meta's
   frontier model at roughly 40x the price. Reasoning is always on: `META_REASONING_EFFORT` is one of minimal, low, medium, high, xhigh.
+- **Gemini (optional).** Set `GEMINI_API_KEY` and either pick `LLM_BACKEND=gemini` in Settings or leave Meta first:
+  a failed Meta call tries Gemini (`GEMINI_MODEL`, default `gemini-2.5-flash`) before local Ollama. The dashboard
+  shows both keys and per-backend token counts.
 - **Images.** The photo goes to Meta as an `input_image` block next to the question, the rules go in a `developer` message
   (Meta's recommended layout; it falls back to one text prompt if Meta rejects it). Frames are shrunk to `VISION_MAX_SIDE`.
   For sharper text reading use `CAMERA_WIDTH=1280`, `CAMERA_HEIGHT=720` and double `FACE_MIN_WIDTH_PX`.

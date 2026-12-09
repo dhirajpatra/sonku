@@ -31,13 +31,14 @@ section("python libraries and tools")
 out("PASS" if sys.version_info >= (3, 10) else "FAIL", f"python {sys.version.split()[0]}")
 for mod, needed in [("fastapi", True), ("uvicorn", True), ("numpy", True), ("scipy", True), ("cv2", True), ("requests", True),
                     ("dotenv", True), ("sounddevice", True), ("speech_recognition", True), ("gtts", True), ("picamera2", False),
-                    ("pychromecast", False)]:
+                    ("pychromecast", False), ("matter_server", False)]:
     try:
         importlib.import_module(mod)
         out("PASS", f"import {mod}")
     except Exception as exc:
         hint = {"picamera2": " (needed for the Pi camera; apt install python3-picamera2, venv with --system-site-packages)",
-                "pychromecast": " (needed for Google Cast TVs/speakers; pip install pychromecast)"}.get(mod, "")
+                "pychromecast": " (needed for Google Cast TVs/speakers; pip install pychromecast)",
+                "matter_server": " (needed for Matter lights/plugs; pip install python-matter-server + run the server, see README)"}.get(mod, "")
         out("FAIL" if needed else "WARN", f"import {mod}: {exc}{hint}")
 try:
     import cv2

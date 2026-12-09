@@ -1,0 +1,23 @@
+[Unit]
+Description=Sonku Matter bridge (Sonku itself in the Google Home app)
+After=network-online.target bluetooth.target sonku.service
+Wants=network-online.target
+Requires=sonku.service
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@APP_DIR@/matter-bridge
+# Sonku admin login so the bridge can read status and apply volume/pause.
+# MUST match ADMIN_USER/ADMIN_PASSWORD in @APP_DIR@/.env
+Environment=SONKU_USER=admin
+Environment=SONKU_PASS=admin
+Environment=MATTER_PORT=5541
+Environment=HEALTH_PORT=5542
+ExecStart=/usr/bin/node bridge.mjs --storage-path ./matter-storage
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

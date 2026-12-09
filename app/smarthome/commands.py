@@ -37,11 +37,28 @@ _HUE = re.compile(r"\b(hue|philips|bridge)\b|\b(connect|pair|link|setup|set\s*up
 _LIST = re.compile(r"\b(list|show|what)\b.{0,25}\b(devices|lights)\b", re.I)
 _HELP = re.compile(r"\bwhat can you control\b|\b(smart\s*home|google\s*home)\b.{0,25}\b(help|commands?)\b", re.I)
 _ALL = re.compile(r"\b(all|everything|everywhere)\b", re.I)
+_MATTER = re.compile(r"\bmatter\b", re.I)
+_MATTER_VERB = re.compile(r"\b(pair|connect|link|add|setup|set\s*up|commission)\b", re.I)
+_BRIDGE = re.compile(
+    r"\bpair\b.{0,30}\bgoogle\s*home\b"  # pair with the Google Home app (Sonku itself)
+    r"|\b(add|connect)\s+(me|sonku|you)\b.{0,30}\bgoogle\s*home\b"  # add me to Google Home
+    r"|\b(pairing|setup)\s*code\b|\bshow\b.{0,20}\b(qr|code)\b", re.I)
+_DIGIT_WORDS = {"zero": "0", "oh": "0", "one": "1", "won": "1", "two": "2", "to": "2", "too": "2",
+                "three": "3", "four": "4", "for": "4", "five": "5", "six": "6",
+                "seven": "7", "eight": "8", "ate": "8", "nine": "9"}
+
+
+def spoken_digits(text: str) -> str:
+    """Digits heard as words or numerals, in order ('one two' -> '12')."""
+    heard = text.lower()
+    for word, digit in _DIGIT_WORDS.items():
+        heard = re.sub(r"\b" + word + r"\b", digit, heard)
+    return "".join(re.findall(r"\d", heard))
 
 
 @dataclass
 class Command:
-    kind: str  # power|brightness|volume|mute|media|play|app|announce|scan|hue|list|help
+    kind: str  # power|brightness|volume|mute|media|play|app|announce|scan|hue|matter|bridge|list|help
     action: str = ""
     target: str = ""  # free text; the manager resolves it to devices
     value: int | str | None = None
@@ -138,6 +155,11 @@ def parse_home_command(text: str) -> Command | None:
         return Command("media", {"play": "play", "resume": "play", "pause": "pause", "stop": "stop", "quit": "quit"}[verb],
                        target if verb != "play" or target else "")
 
+    if _BRIDGE.search(t):
+        return Command("bridge", "pair")
+    if _MATTER.search(t) and _MATTER_VERB.search(t):
+        digits = spoken_digits(t)
+        return Command("matter", "pair", "", digits if len(digits) == 11 else None)
     if _HUE.search(t):
         return Command("hue", "pair")
     if _SCAN.search(t):
